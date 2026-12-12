@@ -50,6 +50,11 @@ useEffect(() => {
 
       const data = await response.json()
       const reading = data?.reading
+      if (active && reading === null) {
+        setApiMoisture(null)
+        setApiTimestamp(null)
+  return
+}
 
       if (
         active &&
@@ -74,7 +79,12 @@ useEffect(() => {
     window.clearInterval(timer)
   }
 }, [])
-  const hasApiReading = apiMoisture !== null
+  const DEVICE_TIMEOUT_MS = 15000
+const connected =
+  apiMoisture !== null &&
+  apiTimestamp !== null &&
+  Date.now() - apiTimestamp < DEVICE_TIMEOUT_MS
+const hasApiReading = connected
   
   const telemetry: Telemetry =
   settings.mode === 'simulation'
@@ -121,10 +131,33 @@ const updatedAt =
         </Panel>
         <Panel title='Aktuator dan Koneksi'>
           <div className='divide-y divide-border'>
-            {[...connections, ['servo', 'Servo'], ['led', 'LED'], ['buzzer', 'Buzzer']].map(([key, title]) => <div className='flex min-h-10 items-center justify-between gap-2 py-1.5 text-sm' key={key}>
-              <span>{title}</span><Status good={Boolean(telemetry[key as keyof Telemetry])} positive={key === 'led' || key === 'buzzer' ? 'Menyala' : 'Aktif'} negative={key === 'led' || key === 'buzzer' ? 'Mati' : 'Terputus'}/>
-            </div>)}
-          </div>
+  {[
+    ['arduino', 'Arduino Uno'],
+    ['esp32', 'ESP32'],
+    ['uart', 'Komunikasi UART'],
+    ['wifi', 'Koneksi WiFi'],
+    ['servo', 'Servo'],
+    ['led', 'LED'],
+    ['buzzer', 'Buzzer'],
+  ].map(([key, title]) => {
+    const reportedByApi = key === 'esp32' || key === 'wifi'
+    const active = reportedByApi && hasApiReading
+
+    return (
+      <div
+        className='flex min-h-10 items-center justify-between gap-2 py-1.5 text-sm'
+        key={key}
+      >
+        <span>{title}</span>
+        <Status
+          good={active}
+          positive='Aktif'
+          negative={reportedByApi ? 'Terputus' : 'Belum dilaporkan'}
+        />
+      </div>
+    )
+  })}
+</div>
         </Panel>
       </section>
     </>}
