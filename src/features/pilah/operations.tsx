@@ -37,7 +37,6 @@ export function Monitoring() {
   const { settings, telemetry: simulation } = usePilah()
   const [apiMoisture, setApiMoisture] = useState<number | null>(null)
 const [apiTimestamp, setApiTimestamp] = useState<number | null>(null)
-const connected = apiMoisture !== null
 
 useEffect(() => {
   let active = true
