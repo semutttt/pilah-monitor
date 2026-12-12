@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Activity, Box, CircleCheck, CircuitBoard, Cpu, Leaf, Package, Radio, Recycle, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -24,10 +24,43 @@ export function BinIllustration() {
 export function Dashboard() {
   const [range, setRange] = useState<Range>(defaultRange)
   const { telemetry, settings, history, notices, running } = usePilah()
+  const [apiOnline, setApiOnline] = useState(false)
+
+  useEffect(() => {
+  let active = true
+
+  const checkApi = async () => {
+    try {
+      const response = await fetch(
+        'https://pilah-monitor.vercel.app/api/telemetry',
+        { cache: 'no-store' },
+      )
+      const data = await response.json()
+      const reading = data?.reading
+      const fresh =
+        typeof reading?.timestamp === 'number' &&
+        Date.now() - reading.timestamp < 15000
+
+      if (active) setApiOnline(response.ok && fresh)
+    } catch {
+      if (active) setApiOnline(false)
+    }
+  }
+
+  void checkApi()
+  const timer = window.setInterval(checkApi, 5000)
+
+  return () => {
+    active = false
+    window.clearInterval(timer)
+  }
+}, [])
   const simulated = settings.mode === 'simulation'
   const records = simulated ? filterHistory(history, range) : []
   const { success, organic, inorganic } = summarize(records)
-  const connected = simulated && telemetry.sensor && telemetry.servo && connections.every(([key]) => telemetry[key])
+  const connected = simulated
+  ? telemetry.sensor && telemetry.servo && connections.every(([key]) => telemetry[key])
+  : apiOnline
   const recent = simulated ? history.slice(0, 4) : []
   const displayNotices = simulated ? notices.slice(0, 3) : []
   const labels = [Cpu, CircuitBoard, Radio, Wifi]
@@ -79,7 +112,11 @@ export function Dashboard() {
             const Icon = labels[i]
             return <div key={key} className='flex min-w-0 items-center gap-2 rounded-lg bg-muted/55 px-2.5 py-2 text-sm'>
               <Icon size={16} className='shrink-0 text-muted-foreground'/><span className='min-w-0 flex-1'>{title}</span>
-              <Status good={simulated && telemetry[key]} positive='Aktif'/>
+              <Status
+  good={simulated ? telemetry[key] : apiOnline && (key === 'esp32' || key === 'wifi')}
+  positive='Aktif'
+  negative={simulated ? 'Terputus' : 'Belum dilaporkan'}
+/>
             </div>
           })}
         </div>
