@@ -76,7 +76,7 @@ export const formatDate = (date: number) => displayDate.format(date)
 export const number = (value: number) => value.toLocaleString('id-ID', { maximumFractionDigits: 1 })
 export const wasteNames: Record<Waste, string> = { organic: 'Organik', inorganic: 'Anorganik', unknown: 'Tidak diketahui' }
 export const connections = [
-  ['arduino', 'Arduino Uno'], ['esp32', 'ESP32'], ['uart', 'Komunikasi UART'], ['wifi', 'Koneksi WiFi'],
+  ['arduino', 'Arduino nano'], ['esp32', 'ESP32'], ['uart', 'Komunikasi UART'], ['wifi', 'Koneksi WiFi'],
 ] as const
 export const clamp = (value: number) => Math.max(0, Math.min(100, value))
 

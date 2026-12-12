@@ -132,7 +132,7 @@ const updatedAt =
         <Panel title='Aktuator dan Koneksi'>
           <div className='divide-y divide-border'>
   {[
-    ['arduino', 'Arduino Uno'],
+    ['arduino', 'Arduino nano'],
     ['esp32', 'ESP32'],
     ['uart', 'Komunikasi UART'],
     ['wifi', 'Koneksi WiFi'],
