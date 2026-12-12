@@ -75,27 +75,28 @@ useEffect(() => {
     window.clearInterval(timer)
   }
 }, [])
-  const telemetry = settings.mode === 'simulation'
-  ? simulation
-  : apiMoisture === null
-    ? null
+  const hasApiReading = apiMoisture !== null
+  
+  const telemetry: Telemetry =
+  settings.mode === 'simulation'
+    ? simulation
     : {
         ...simulation,
-        moisture: apiMoisture,
-        timestamp: apiTimestamp ?? Date.now(),
-        sensor: true,
-        arduino: true,
+        moisture: apiMoisture ?? simulation.moisture,
+        timestamp: apiTimestamp ?? simulation.timestamp,
+        sensor: hasApiReading,
+        arduino: hasApiReading,
+        esp32: hasApiReading,
+        wifi: hasApiReading,
       }
-  const moisture = settings.mode === 'real' ? apiMoisture : telemetry?.moisture
+  const moisture = settings.mode === 'real' ? apiMoisture : telemetry.moisture
 const updatedAt =
   settings.mode === 'real' && apiTimestamp !== null
     ? apiTimestamp
     : telemetry?.timestamp
   return <>
-  <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
-  {settings.mode === 'real' && !connected
-    ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel>
-    : <>
+    <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
+    {settings.mode === 'real' && !hasApiReading ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel> : <>
       <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Pembacaan langsung'>
         <Metric
   title='Kelembapan'
