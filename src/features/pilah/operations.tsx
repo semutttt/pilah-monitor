@@ -37,6 +37,7 @@ export function Monitoring() {
   const { settings, telemetry: simulation } = usePilah()
   const [apiMoisture, setApiMoisture] = useState<number | null>(null)
 const [apiTimestamp, setApiTimestamp] = useState<number | null>(null)
+const connected = apiMoisture !== null
 
 useEffect(() => {
   let active = true
@@ -91,8 +92,10 @@ const updatedAt =
     ? apiTimestamp
     : telemetry?.timestamp
   return <>
-    <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
-    {!telemetry ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel> : <>
+  <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
+  {settings.mode === 'real' && !connected
+    ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel>
+    : <>
       <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Pembacaan langsung'>
         <Metric
   title='Kelembapan'
