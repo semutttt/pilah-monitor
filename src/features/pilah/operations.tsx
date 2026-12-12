@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Activity, AudioLines, Cable, CircleGauge, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -35,15 +35,81 @@ export function ConfirmAction({ children, title, description, onConfirm }: { chi
 
 export function Monitoring() {
   const { settings, telemetry: simulation } = usePilah()
-  const telemetry = settings.mode === 'simulation' ? simulation : deviceService('real').read()
+  const [apiMoisture, setApiMoisture] = useState<number | null>(null)
+const [apiTimestamp, setApiTimestamp] = useState<number | null>(null)
+
+useEffect(() => {
+  let active = true
+
+  const loadReading = async () => {
+    try {
+      const response = await fetch('https://pilah-monitor.vercel.app/api/telemetry', {
+  cache: 'no-store',
+})
+      if (!response.ok) return
+
+      const data = await response.json()
+      const reading = data?.reading
+
+      if (
+        active &&
+        typeof reading?.moisture === 'number' &&
+        Number.isFinite(reading.moisture)
+      ) {
+        setApiMoisture(reading.moisture)
+        setApiTimestamp(
+          typeof reading.timestamp === 'number' ? reading.timestamp : Date.now(),
+        )
+      }
+    } catch {
+      // Mantai nilai terakhir jika sementara gagal mengambil data.
+    }
+  }
+
+  void loadReading()
+  const timer = window.setInterval(loadReading, 5000)
+
+  return () => {
+    active = false
+    window.clearInterval(timer)
+  }
+}, [])
+  const telemetry = settings.mode === 'simulation'
+  ? simulation
+  : apiMoisture === null
+    ? null
+    : {
+        ...simulation,
+        moisture: apiMoisture,
+        timestamp: apiTimestamp ?? Date.now(),
+        sensor: true,
+        arduino: true,
+      }
+  const moisture = settings.mode === 'real' ? apiMoisture : telemetry?.moisture
+const updatedAt =
+  settings.mode === 'real' && apiTimestamp !== null
+    ? apiTimestamp
+    : telemetry?.timestamp
   return <>
     <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
     {!telemetry ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel> : <>
       <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Pembacaan langsung'>
-        <Metric title='Kelembapan' value={telemetry.sensor && telemetry.arduino ? number(telemetry.moisture) + '%' : '—'} note='Pembacaan mentah sensor kapasitif' icon={Droplets} tone='blue'/>
+        <Metric
+  title='Kelembapan'
+  value={moisture == null ? '—' : number(moisture) + '%'}
+  note='Pembacaan sensor dari perangkat'
+  icon={Droplets}
+  tone='blue'
+/>
         <Metric title='Deteksi Sampah' value={telemetry.detected ? 'Terdeteksi' : 'Kosong'} note={telemetry.detected ? 'Objek berada pada area sensor' : 'Menunggu sampah masuk'} icon={Radar} tone='lime'/>
         <Metric title='Posisi Servo' value={telemetry.servo ? number(telemetry.angle) + '°' : '—'} note='Sudut aktuator MG996R' icon={CircleGauge}/>
-        <Metric title='Pembaruan' value={formatTime(telemetry.timestamp)} note={formatDate(telemetry.timestamp) + ' · WIB'} icon={Activity} tone='amber'/>
+        <Metric
+  title='Pembaruan'
+  value={updatedAt ? formatTime(updatedAt) : '—'}
+  note={updatedAt ? formatDate(updatedAt) + ' · WIB' : 'Belum ada data API'}
+  icon={Activity}
+  tone='amber'
+/>
       </section>
       <section className='grid min-w-0 gap-4 md:grid-cols-2'>
         <Panel title='Sensor Ultrasonik' subtitle='Jarak dari sensor ke permukaan isi wadah.'>
@@ -76,7 +142,7 @@ export function Simulation() {
     else toast.warning('Percobaan tersimpan dengan status gagal')
   }
   return <>
-    <PageHeading title='Laboratorium Simulasi' description='Uji sensor dan proses pemilahan melalui perangkat virtual.'/>
+    <PageHeading title='Simulasi' description='Uji sensor dan proses pemilahan melalui perangkat virtual.'/>
     {settings.mode === 'real' ? <Panel title='Simulasi dijeda'><Empty text='Pilih Mode Simulasi di Pengaturan untuk menguji perangkat virtual.'/></Panel> : <>
       <Panel title='Sesi Simulasi' subtitle='Pemilahan otomatis menambahkan aktivitas sesuai kecepatan yang dipilih.' action={<Status good={running} positive='Berjalan' negative='Dijeda'/>}>
         <div className='flex min-w-0 flex-wrap items-center gap-2'>
