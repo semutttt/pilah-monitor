@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Activity, AudioLines, Cable, CircleGauge, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -34,75 +34,11 @@ export function ConfirmAction({ children, title, description, onConfirm }: { chi
 }
 
 export function Monitoring() {
-  const { settings, telemetry: simulation } = usePilah()
-  const [apiMoisture, setApiMoisture] = useState<number | null>(null)
-const [apiTimestamp, setApiTimestamp] = useState<number | null>(null)
-
-useEffect(() => {
-  let active = true
-
-  const loadReading = async () => {
-    try {
-      const response = await fetch('https://pilah-monitor.vercel.app/api/telemetry', {
-  cache: 'no-store',
-})
-      if (!response.ok) return
-
-      const data = await response.json()
-      const reading = data?.reading
-      if (active && reading === null) {
-        setApiMoisture(null)
-        setApiTimestamp(null)
-  return
-}
-
-      if (
-        active &&
-        typeof reading?.moisture === 'number' &&
-        Number.isFinite(reading.moisture)
-      ) {
-        setApiMoisture(reading.moisture)
-        setApiTimestamp(
-          typeof reading.timestamp === 'number' ? reading.timestamp : Date.now(),
-        )
-      }
-    } catch {
-      // Mantai nilai terakhir jika sementara gagal mengambil data.
-    }
-  }
-
-  void loadReading()
-  const timer = window.setInterval(loadReading, 5000)
-
-  return () => {
-    active = false
-    window.clearInterval(timer)
-  }
-}, [])
-  const DEVICE_TIMEOUT_MS = 15000
-const connected =
-  apiMoisture !== null &&
-  apiTimestamp !== null &&
-  Date.now() - apiTimestamp < DEVICE_TIMEOUT_MS
-const hasApiReading = connected
-  
-  const telemetry: Telemetry =
-  settings.mode === 'simulation'
-    ? simulation
-    : {
-        ...simulation,
-        moisture: apiMoisture ?? simulation.moisture,
-        timestamp: apiTimestamp ?? simulation.timestamp,
-        sensor: hasApiReading,
-        arduino: hasApiReading,
-        esp32: hasApiReading,
-        wifi: hasApiReading,
-      }
-  const moisture = settings.mode === 'real' ? apiMoisture : telemetry.moisture
-const updatedAt =
-  settings.mode === 'real' && apiTimestamp !== null
-    ? apiTimestamp
-    : telemetry?.timestamp
+  const { settings, telemetry: simulation, realTelemetry, realOnline, realReported } = usePilah()
+  const hasApiReading = settings.mode === 'real' && realOnline && realTelemetry !== null
+  const telemetry: Telemetry = settings.mode === 'simulation' ? simulation : (realTelemetry ?? simulation)
+  const moisture = settings.mode === 'real' ? (hasApiReading && realReported.moisture ? telemetry.moisture : null) : telemetry.moisture
+  const updatedAt = settings.mode === 'real' ? (hasApiReading ? telemetry.timestamp : null) : telemetry.timestamp
   return <>
     <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
     {settings.mode === 'real' && !hasApiReading ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel> : <>
@@ -140,8 +76,11 @@ const updatedAt =
     ['led', 'LED'],
     ['buzzer', 'Buzzer'],
   ].map(([key, title]) => {
-    const reportedByApi = key === 'esp32' || key === 'wifi'
-    const active = reportedByApi && hasApiReading
+    const telemetryKey = key as keyof Telemetry
+    const reportedByApi = settings.mode === 'simulation' || Boolean(realReported[telemetryKey])
+    const active = settings.mode === 'simulation'
+      ? Boolean(telemetry[telemetryKey])
+      : hasApiReading && Boolean(telemetry[telemetryKey])
 
     return (
       <div
@@ -243,19 +182,27 @@ const devices: { name: string; description: string; icon: LucideIcon; key: keyof
 ]
 
 export function Devices() {
-  const { settings, telemetry } = usePilah()
+  const { settings, telemetry, realTelemetry, realOnline, realReported } = usePilah()
   const simulated = settings.mode === 'simulation'
+  const activeTelemetry = simulated ? telemetry : realTelemetry
+  const deviceConnected = simulated || (realOnline && activeTelemetry !== null)
   return <>
     <PageHeading title='Manajemen Perangkat' description='Inventaris dan kondisi komponen PILAH-001.'/>
     <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3'>
       {devices.map(({ name, description, icon: Icon, key, optional }) => {
-        const attached = simulated && !optional && Boolean(key === 'led' || key === 'buzzer' ? telemetry.arduino : telemetry[key])
-        const operational = attached && Boolean(telemetry[key])
+        const attached = Boolean(
+          deviceConnected &&
+          activeTelemetry &&
+          !optional &&
+          (key === 'led' || key === 'buzzer' ? activeTelemetry.arduino : activeTelemetry[key]) &&
+          (simulated || realReported[key] || (key === 'arduino' && activeTelemetry.arduino)),
+        )
+        const operational = attached && Boolean(activeTelemetry?.[key])
         return <Panel key={name} title={name} subtitle={description} action={<span className='tone-green grid size-10 shrink-0 place-items-center rounded-lg'><Icon size={18}/></span>}>
           <dl className='space-y-2 text-sm'>
-            <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Koneksi</dt><dd><Status good={attached} positive='Simulasi aktif' negative={optional ? 'Opsional' : 'Terputus'}/></dd></div>
+            <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Koneksi</dt><dd><Status good={attached} positive={simulated ? 'Simulasi aktif' : 'Terhubung'} negative={optional ? 'Opsional' : 'Terputus'}/></dd></div>
             <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Operasional</dt><dd className='font-semibold'>{operational ? 'Aktif' : attached ? 'Siaga' : '—'}</dd></div>
-            <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Data terakhir</dt><dd className='font-semibold'>{attached ? formatTime(telemetry.timestamp) + ' WIB' : '—'}</dd></div>
+            <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Data terakhir</dt><dd className='font-semibold'>{attached && activeTelemetry ? formatTime(activeTelemetry.timestamp) + ' WIB' : '—'}</dd></div>
           </dl>
         </Panel>
       })}

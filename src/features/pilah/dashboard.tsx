@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Activity, Box, CircleCheck, CircuitBoard, Cpu, Leaf, Package, Radio, Recycle, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,44 +23,14 @@ export function BinIllustration() {
 
 export function Dashboard() {
   const [range, setRange] = useState<Range>(defaultRange)
-  const { telemetry, settings, history, notices, running } = usePilah()
-  const [apiOnline, setApiOnline] = useState(false)
-
-  useEffect(() => {
-  let active = true
-
-  const checkApi = async () => {
-    try {
-      const response = await fetch(
-        'https://pilah-monitor.vercel.app/api/telemetry',
-        { cache: 'no-store' },
-      )
-      const data = await response.json()
-      const reading = data?.reading
-      const fresh =
-        typeof reading?.timestamp === 'number' &&
-        Date.now() - reading.timestamp < 15000
-
-      if (active) setApiOnline(response.ok && fresh)
-    } catch {
-      if (active) setApiOnline(false)
-    }
-  }
-
-  void checkApi()
-  const timer = window.setInterval(checkApi, 5000)
-
-  return () => {
-    active = false
-    window.clearInterval(timer)
-  }
-}, [])
+  const { telemetry, realTelemetry, realOnline, realReported, settings, history, notices, running } = usePilah()
   const simulated = settings.mode === 'simulation'
+  const activeTelemetry = simulated ? telemetry : realTelemetry
   const records = simulated ? filterHistory(history, range) : []
   const { success, organic, inorganic } = summarize(records)
   const connected = simulated
-  ? telemetry.sensor && telemetry.servo && connections.every(([key]) => telemetry[key])
-  : apiOnline
+    ? telemetry.sensor && telemetry.servo && connections.every(([key]) => telemetry[key])
+    : Boolean(realOnline && activeTelemetry && connections.every(([key]) => activeTelemetry[key]))
   const recent = simulated ? history.slice(0, 4) : []
   const displayNotices = simulated ? notices.slice(0, 3) : []
   const labels = [Cpu, CircuitBoard, Radio, Wifi]
@@ -101,9 +71,9 @@ export function Dashboard() {
 
     <section aria-label='Kondisi perangkat' className='grid min-w-0 gap-4 lg:grid-cols-2'>
       <Panel title='Kapasitas Wadah' subtitle='Batas peringatan mengikuti pengaturan perangkat.'>
-        {simulated ? <div className='grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2'>
-          <Capacity label='Organik' percent={telemetry.organic} warningLevel={settings.warningLevel} tone='green'/>
-          <Capacity label='Anorganik' percent={telemetry.inorganic} warningLevel={settings.warningLevel} tone='lime'/>
+        {(simulated || (realOnline && activeTelemetry && (realReported.organic || realReported.inorganic))) && activeTelemetry ? <div className='grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2'>
+          <Capacity label='Organik' percent={activeTelemetry.organic} warningLevel={settings.warningLevel} tone='green'/>
+          <Capacity label='Anorganik' percent={activeTelemetry.inorganic} warningLevel={settings.warningLevel} tone='lime'/>
         </div> : <Empty text='Telemetri wadah belum tersedia.'/>}
       </Panel>
       <Panel title='Status Sistem' subtitle='Kondisi koneksi PILAH-001.' action={<Status good={connected} positive='Operasional' negative={simulated ? 'Perlu diperiksa' : 'Belum terhubung'}/>}>
@@ -113,10 +83,10 @@ export function Dashboard() {
             return <div key={key} className='flex min-w-0 items-center gap-2 rounded-lg bg-muted/55 px-2.5 py-2 text-sm'>
               <Icon size={16} className='shrink-0 text-muted-foreground'/><span className='min-w-0 flex-1'>{title}</span>
               <Status
-  good={simulated ? telemetry[key] : apiOnline && (key === 'esp32' || key === 'wifi')}
-  positive='Aktif'
-  negative={simulated ? 'Terputus' : 'Belum dilaporkan'}
-/>
+                good={simulated ? telemetry[key] : Boolean(realOnline && activeTelemetry?.[key])}
+                positive='Aktif'
+                negative={simulated || realReported[key] ? 'Terputus' : 'Belum dilaporkan'}
+              />
             </div>
           })}
         </div>

@@ -18,7 +18,7 @@ const groups = [
     { to: '/monitoring', title: 'Monitoring Real-Time', icon: Activity },
   ] },
   { label: 'Operasional', pages: [
-    { to: '/simulasi', title: 'Laboratorium Simulasi', icon: FlaskConical },
+    { to: '/simulasi', title: 'Simulasi', icon: FlaskConical },
     { to: '/riwayat', title: 'Riwayat Pemilahan', icon: History },
     { to: '/analitik', title: 'Statistik dan Analitik', icon: ChartNoAxesCombined },
     { to: '/notifikasi', title: 'Notifikasi', icon: Bell },
@@ -38,9 +38,18 @@ function Workspace() {
   const current = groups.flatMap(({ pages }) => [...pages]).find(({ to }) => to === pathname)
   const { setOpenMobile, toggleSidebar, isMobile } = useSidebar()
   const { resolvedTheme, setTheme } = useTheme()
-  const { settings, running, speed, notices, storageError } = usePilah()
+  const { settings, running, speed, notices, storageError, realOnline, realTelemetry, syncRealTelemetry } = usePilah()
   const unread = settings.mode === 'simulation' ? notices.filter((notice) => !notice.read).length : 0
   const operator = settings.operator.trim().slice(0, 2).toUpperCase() || 'OP'
+
+  useEffect(() => {
+    if (settings.mode !== 'real') return
+    void syncRealTelemetry()
+    const timer = window.setInterval(() => {
+      void syncRealTelemetry()
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [settings.mode, syncRealTelemetry])
 
   useEffect(() => {
     if (!running || settings.mode !== 'simulation') return
@@ -114,7 +123,20 @@ function Workspace() {
       </header>
       <main id='pilah-main' tabIndex={-1} className='mx-auto w-full max-w-[1640px] min-w-0 space-y-5 px-4 py-5 outline-none sm:space-y-6 sm:px-6 md:py-6 lg:px-7'>
         {storageError && <p role='alert' className='rounded-xl border border-amber-400 bg-card p-3 text-sm'>Penyimpanan lokal tidak tersedia. Perubahan berlaku selama sesi ini.</p>}
-        {settings.mode === 'real' && <p role='status' className='rounded-xl border border-amber-400 bg-card p-3 text-sm'>Mode perangkat fisik · Belum ada koneksi API ESP32.</p>}
+        {settings.mode === 'real' && (
+          <p
+            role='status'
+            className={`rounded-xl border bg-card p-3 text-sm ${
+              realOnline && realTelemetry?.arduino ? 'border-emerald-500/50' : 'border-amber-400'
+            }`}
+          >
+            {!realOnline
+              ? 'Mode perangkat fisik · Belum ada koneksi API ESP32.'
+              : realTelemetry?.arduino
+                ? 'Mode perangkat fisik · Terhubung ke PILAH-001 (ESP32 & Arduino Nano aktif).'
+                : 'Mode perangkat fisik · ESP32 terhubung, menunggu data Arduino Nano via UART.'}
+          </p>
+        )}
         <Outlet/>
       </main>
     </SidebarInset>

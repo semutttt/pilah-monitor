@@ -160,11 +160,15 @@ export function classify(telemetry: Telemetry, settings: Settings): Waste {
 type State = {
   settings: Settings
   telemetry: Telemetry
+  realTelemetry: Telemetry | null
+  realOnline: boolean
+  realReported: Partial<Record<keyof Telemetry, boolean>>
   history: SortingRecord[]
   notices: Notice[]
   running: boolean
   speed: number
   storageError: boolean
+  syncRealTelemetry: () => Promise<void>
   command: (command: DeviceCommand) => boolean
   setRunning: (running: boolean) => void
   setSpeed: (speed: number) => void
@@ -238,18 +242,122 @@ const simulationAdapter: DeviceAdapter = {
   },
 }
 
-// Replace this adapter when an authenticated telemetry and control transport is available.
-const realDeviceAdapter: DeviceAdapter = { read: () => null, send: () => false }
+export const TELEMETRY_API_URL = 'https://pilah-monitor.vercel.app/api/telemetry'
+export const DEVICE_TIMEOUT_MS = 15000
+
+function parseRealReading(raw: unknown): {
+  telemetry: Telemetry | null
+  online: boolean
+  reported: Partial<Record<keyof Telemetry, boolean>>
+} {
+  if (!raw || typeof raw !== 'object') {
+    return { telemetry: null, online: false, reported: {} }
+  }
+  const reading = raw as Record<string, unknown>
+  const timestamp = typeof reading.timestamp === 'number' && Number.isFinite(reading.timestamp)
+    ? reading.timestamp
+    : null
+  const online = timestamp !== null && Date.now() - timestamp < DEVICE_TIMEOUT_MS
+  if (!online || timestamp === null) {
+    return { telemetry: null, online: false, reported: {} }
+  }
+
+  const hasMoisture = typeof reading.moisture === 'number' && Number.isFinite(reading.moisture)
+  const moisture = hasMoisture ? (reading.moisture as number) : 0
+  const hasOrganic = typeof reading.organic === 'number' && Number.isFinite(reading.organic)
+  const hasInorganic = typeof reading.inorganic === 'number' && Number.isFinite(reading.inorganic)
+  const hasAngle = typeof reading.angle === 'number' && Number.isFinite(reading.angle)
+
+  const arduino = typeof reading.arduino === 'boolean' ? reading.arduino : hasMoisture
+  const uart = typeof reading.uart === 'boolean' ? reading.uart : arduino
+  const esp32 = typeof reading.esp32 === 'boolean' ? reading.esp32 : true
+  const wifi = typeof reading.wifi === 'boolean' ? reading.wifi : true
+  const sensor = typeof reading.sensor === 'boolean' ? reading.sensor : hasMoisture
+  const servo = typeof reading.servo === 'boolean' ? reading.servo : false
+  const led = typeof reading.led === 'boolean' ? reading.led : false
+  const buzzer = typeof reading.buzzer === 'boolean' ? reading.buzzer : false
+  const detected = typeof reading.detected === 'boolean' ? reading.detected : false
+  const automatic = typeof reading.automatic === 'boolean' ? reading.automatic : true
+
+  const reported: Partial<Record<keyof Telemetry, boolean>> = {
+    moisture: hasMoisture,
+    organic: hasOrganic,
+    inorganic: hasInorganic,
+    angle: hasAngle,
+    detected: typeof reading.detected === 'boolean',
+    sensor: typeof reading.sensor === 'boolean' || hasMoisture,
+    arduino: typeof reading.arduino === 'boolean' || hasMoisture,
+    esp32: true,
+    uart: typeof reading.uart === 'boolean' || arduino,
+    wifi: true,
+    servo: typeof reading.servo === 'boolean',
+    led: typeof reading.led === 'boolean',
+    buzzer: typeof reading.buzzer === 'boolean',
+    automatic: typeof reading.automatic === 'boolean',
+    timestamp: true,
+  }
+
+  return {
+    online: true,
+    reported,
+    telemetry: {
+      moisture,
+      organic: hasOrganic ? (reading.organic as number) : 0,
+      inorganic: hasInorganic ? (reading.inorganic as number) : 0,
+      angle: hasAngle ? (reading.angle as number) : 90,
+      detected,
+      sensor,
+      arduino,
+      esp32,
+      uart,
+      wifi,
+      servo,
+      led,
+      buzzer,
+      automatic,
+      timestamp,
+    },
+  }
+}
+
+const realDeviceAdapter: DeviceAdapter = {
+  read: () => {
+    const state = usePilah.getState()
+    return state.realOnline ? state.realTelemetry : null
+  },
+  send: () => false,
+}
 export const deviceService = (mode: Mode): DeviceAdapter => mode === 'simulation' ? simulationAdapter : realDeviceAdapter
 
 export const usePilah = create<State>((set, get) => ({
   settings: load('settings', initialSettings),
   telemetry: load('telemetry', openTelemetry()),
+  realTelemetry: null,
+  realOnline: false,
+  realReported: {},
   history: load<SortingRecord[] | null>('history', null) ?? demoHistory(),
   notices: load('notices', noticesSeed),
   speed: load('speed', 2500),
   running: false,
   storageError: false,
+  syncRealTelemetry: async () => {
+    try {
+      const response = await fetch(TELEMETRY_API_URL, { cache: 'no-store' })
+      if (!response.ok) {
+        set({ realOnline: false })
+        return
+      }
+      const data = await response.json()
+      const parsed = parseRealReading(data?.reading)
+      set({
+        realTelemetry: parsed.telemetry,
+        realOnline: parsed.online,
+        realReported: parsed.reported,
+      })
+    } catch {
+      set({ realOnline: false })
+    }
+  },
   command: (command) => deviceService(get().settings.mode).send(command),
   setRunning: (running) => set({ running: running && get().settings.mode === 'simulation' }),
   setSpeed: (speed) => set({ speed, storageError: !persist({ speed }) }),
