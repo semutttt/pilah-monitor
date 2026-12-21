@@ -81,7 +81,7 @@ export function SettingsPage() {
 const architecture: { title: string; text: string; icon: LucideIcon }[] = [
   { title: 'Mikrokontroler', text: 'Arduino Uno memproses pembacaan dan mengendalikan aktuator. ESP32 mengirimkan telemetri.', icon: Cpu },
   { title: 'Komunikasi', text: 'UART menghubungkan kedua mikrokontroler. WiFi menjadi jalur telemetri ESP32.', icon: Radio },
-  { title: 'Sensor', text: 'Sensor kapasitif membaca kelembapan dan sensor ultrasonik mengukur kapasitas wadah.', icon: Droplets },
+  { title: 'Sensor', text: 'Sensor kapasitif membaca kelembapan dan 3 sensor ultrasonik mengukur wadah organik, anorganik, serta deteksi sampah masuk.', icon: Droplets },
   { title: 'Aktuator', text: 'Servo MG996R mengarahkan sampah. LCD, LED, dan buzzer menampilkan status alat.', icon: Settings2 },
 ]
 export function About() {

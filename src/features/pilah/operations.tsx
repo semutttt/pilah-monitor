@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Activity, AudioLines, Cable, CircleGauge, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
+import { Activity, AudioLines, CircleGauge, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -8,7 +8,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Capacity, Empty, Metric, PageHeading, Panel, Select, Status, WasteBadge } from './shared'
-import { clamp, classify, connections, deviceService, formatDate, formatTime, number, usePilah, type Telemetry } from './service'
+import { INTAKE_DETECT_THRESHOLD_CM, clamp, classify, connections, deviceService, formatDate, formatTime, number, usePilah, type Telemetry } from './service'
 
 export function RangeField({ label, value, min = 0, max = 100, unit = '%', disabled, onChange }: { label: string; value: number; min?: number; max?: number; unit?: string; disabled?: boolean; onChange: (value: number) => void }) {
   return <label className='block min-w-0 rounded-xl border border-border px-3.5 pt-3 pb-1'>
@@ -38,6 +38,12 @@ export function Monitoring() {
   const hasApiReading = settings.mode === 'real' && realOnline && realTelemetry !== null
   const telemetry: Telemetry = settings.mode === 'simulation' ? simulation : (realTelemetry ?? simulation)
   const moisture = settings.mode === 'real' ? (hasApiReading && realReported.moisture ? telemetry.moisture : null) : telemetry.moisture
+  const intakeDistance = settings.mode === 'real'
+    ? (hasApiReading && realReported.intakeDistance ? telemetry.intakeDistance : null)
+    : telemetry.intakeDistance
+  const intakeConnected = settings.mode === 'simulation'
+    ? telemetry.ultrasonicIntake
+    : hasApiReading && telemetry.ultrasonicIntake
   const updatedAt = settings.mode === 'real' ? (hasApiReading ? telemetry.timestamp : null) : telemetry.timestamp
   return <>
     <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
@@ -50,7 +56,21 @@ export function Monitoring() {
   icon={Droplets}
   tone='blue'
 />
-        <Metric title='Deteksi Sampah' value={telemetry.detected ? 'Terdeteksi' : 'Kosong'} note={telemetry.detected ? 'Objek berada pada area sensor' : 'Menunggu sampah masuk'} icon={Radar} tone='lime'/>
+        <Metric
+          title='Deteksi Sampah'
+          value={!intakeConnected ? '—' : telemetry.detected ? 'Terdeteksi' : 'Kosong'}
+          note={
+            !intakeConnected
+              ? 'Menunggu ultrasonik sampah masuk'
+              : intakeDistance !== null
+                ? `${telemetry.detected ? 'Objek terdeteksi' : 'Menunggu sampah'} · ${number(intakeDistance)} cm`
+                : telemetry.detected
+                  ? 'Objek berada pada area sensor'
+                  : 'Menunggu sampah masuk'
+          }
+          icon={Radar}
+          tone='lime'
+        />
         <Metric title='Posisi Servo' value={telemetry.servo ? number(telemetry.angle) + '°' : '—'} note='Sudut aktuator MG996R' icon={CircleGauge}/>
         <Metric
   title='Pembaruan'
@@ -61,9 +81,27 @@ export function Monitoring() {
 />
       </section>
       <section className='grid min-w-0 gap-4 md:grid-cols-2'>
-        <Panel title='Sensor Ultrasonik' subtitle='Jarak dari sensor ke permukaan isi wadah.'>
+        <Panel title='Sensor Ultrasonik' subtitle='Pembacaan ketiga sensor ultrasonik secara real-time.'>
           <Capacity label='Wadah organik' percent={telemetry.organic} warningLevel={settings.warningLevel} distance={settings.depthOrganic * (1 - telemetry.organic / 100)} tone='green'/>
           <Capacity label='Wadah anorganik' percent={telemetry.inorganic} warningLevel={settings.warningLevel} distance={settings.depthInorganic * (1 - telemetry.inorganic / 100)} tone='lime'/>
+          <div className='capacity-row space-y-2 rounded-xl border border-border p-3.5'>
+            <div className='flex flex-wrap items-center gap-2.5'>
+              <span className='tone-blue grid size-8 shrink-0 place-items-center rounded-lg'><Radar size={16}/></span>
+              <span className='min-w-0 text-sm font-semibold'>Sampah masuk</span>
+              <span className='ml-auto'>
+                <Status
+                  good={intakeConnected}
+                  positive={telemetry.detected ? 'Terdeteksi' : 'Siaga'}
+                  negative={settings.mode === 'simulation' || realReported.ultrasonicIntake ? 'Terputus' : 'Belum dilaporkan'}
+                />
+              </span>
+            </div>
+            <p className='text-xs text-muted-foreground'>
+              {intakeDistance !== null
+                ? `Jarak ultrasonik ${number(intakeDistance)} cm · Ambang deteksi ${INTAKE_DETECT_THRESHOLD_CM} cm`
+                : 'Menunggu pembacaan jarak dari ultrasonik sampah masuk'}
+            </p>
+          </div>
         </Panel>
         <Panel title='Aktuator dan Koneksi'>
           <div className='divide-y divide-border'>
@@ -72,6 +110,7 @@ export function Monitoring() {
     ['esp32', 'ESP32'],
     ['uart', 'Komunikasi UART'],
     ['wifi', 'Koneksi WiFi'],
+    ['ultrasonicIntake', 'Ultrasonik sampah masuk'],
     ['servo', 'Servo'],
     ['led', 'LED'],
     ['buzzer', 'Buzzer'],
@@ -132,6 +171,16 @@ export function Simulation() {
       <section className='grid min-w-0 gap-4 lg:grid-cols-2'>
         <Panel title='Sensor dan Pemilahan' action={<WasteBadge waste={classify(telemetry, settings)}/>}>
           <RangeField label='Kelembapan mentah' value={telemetry.moisture} onChange={(moisture) => update({ moisture })}/>
+          <RangeField
+            label='Ultrasonik sampah masuk'
+            value={telemetry.intakeDistance}
+            max={50}
+            unit=' cm'
+            onChange={(intakeDistance) => update({
+              intakeDistance,
+              detected: intakeDistance > 0 && intakeDistance <= INTAKE_DETECT_THRESHOLD_CM,
+            })}
+          />
           <ToggleField label='Sampah terdeteksi' value={telemetry.detected} onChange={(detected) => update({ detected })}/>
           <ToggleField label='Data sensor tersedia' value={telemetry.sensor} onChange={(sensor) => update({ sensor })}/>
           <div className='flex flex-wrap gap-2'>
@@ -155,6 +204,7 @@ export function Simulation() {
         <Panel title='Koneksi Virtual' subtitle='Matikan koneksi untuk menguji peringatan.'>
           <div className='grid min-w-0 gap-2 sm:grid-cols-2'>
             {connections.map(([key, title]) => <ToggleField key={key} label={title} value={telemetry[key]} onChange={(value) => update({ [key]: value })}/>)}
+            <ToggleField label='Ultrasonik sampah masuk' value={telemetry.ultrasonicIntake} onChange={(ultrasonicIntake) => update({ ultrasonicIntake })}/>
           </div>
         </Panel>
         <Panel title='Aktuator Virtual'>
@@ -174,7 +224,7 @@ const devices: { name: string; description: string; icon: LucideIcon; key: keyof
   { name: 'Sensor kapasitif', icon: Droplets, key: 'sensor', description: 'Membaca kelembapan untuk klasifikasi awal.' },
   { name: 'Ultrasonik organik', icon: Radar, key: 'arduino', description: 'Mengukur permukaan isi wadah organik.' },
   { name: 'Ultrasonik anorganik', icon: Radar, key: 'arduino', description: 'Mengukur permukaan isi wadah anorganik.' },
-  { name: 'Sensor IR', icon: Cable, key: 'detected', description: 'Opsi untuk mendeteksi sampah masuk.', optional: true },
+  { name: 'Ultrasonik sampah masuk', icon: Radar, key: 'ultrasonicIntake', description: 'Mendeteksi sampah masuk secara real-time.' },
   { name: 'Servo MG996R', icon: Gauge, key: 'servo', description: 'Menggerakkan pengarah sampah ke wadah.' },
   { name: 'LCD 16×2 I2C', icon: Activity, key: 'arduino', description: 'Menampilkan pembacaan dan status perangkat.' },
   { name: 'Buzzer', icon: AudioLines, key: 'buzzer', description: 'Memberi peringatan suara saat diperlukan.' },
@@ -203,6 +253,12 @@ export function Devices() {
             <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Koneksi</dt><dd><Status good={attached} positive={simulated ? 'Simulasi aktif' : 'Terhubung'} negative={optional ? 'Opsional' : 'Terputus'}/></dd></div>
             <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Operasional</dt><dd className='font-semibold'>{operational ? 'Aktif' : attached ? 'Siaga' : '—'}</dd></div>
             <div className='flex flex-wrap items-center justify-between gap-1.5'><dt className='text-muted-foreground'>Data terakhir</dt><dd className='font-semibold'>{attached && activeTelemetry ? formatTime(activeTelemetry.timestamp) + ' WIB' : '—'}</dd></div>
+            {name === 'Ultrasonik sampah masuk' && attached && activeTelemetry && (simulated || realReported.intakeDistance) && (
+              <div className='flex flex-wrap items-center justify-between gap-1.5'>
+                <dt className='text-muted-foreground'>Jarak terbaca</dt>
+                <dd className='font-semibold tabular-nums'>{number(activeTelemetry.intakeDistance)} cm ({activeTelemetry.detected ? 'Terdeteksi' : 'Kosong'})</dd>
+              </div>
+            )}
           </dl>
         </Panel>
       })}

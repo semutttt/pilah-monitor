@@ -14,12 +14,16 @@ export type Settings = {
   warningLevel: number
   mode: Mode
 }
+export const INTAKE_DETECT_THRESHOLD_CM = 15
+
 export type Telemetry = {
   moisture: number
   organic: number
   inorganic: number
   angle: number
   detected: boolean
+  ultrasonicIntake: boolean
+  intakeDistance: number
   sensor: boolean
   arduino: boolean
   esp32: boolean
@@ -61,7 +65,8 @@ const initialSettings: Settings = {
   depthOrganic: 40, depthInorganic: 40, warningLevel: 80, mode: 'simulation',
 }
 const openTelemetry = (organic = 68, inorganic = 42): Telemetry => ({
-  moisture: 67, organic, inorganic, angle: 90, detected: false, sensor: true,
+  moisture: 67, organic, inorganic, angle: 90, detected: false,
+  ultrasonicIntake: true, intakeDistance: 25, sensor: true,
   arduino: true, esp32: true, uart: true, wifi: true, servo: true,
   led: true, buzzer: false, automatic: true, timestamp: Date.now(),
 })
@@ -141,9 +146,10 @@ function activeConditions(telemetry: Telemetry, settings: Settings): Condition[]
     }]
   })
   const faults = [
-    ['sensor', 'Sensor tidak memberikan data'], ['arduino', 'Arduino terputus'],
-    ['esp32', 'ESP32 terputus'], ['uart', 'Komunikasi UART gagal'],
-    ['wifi', 'WiFi terputus'], ['servo', 'Servo mengalami gangguan'],
+    ['sensor', 'Sensor tidak memberikan data'], ['ultrasonicIntake', 'Ultrasonik sampah masuk terputus'],
+    ['arduino', 'Arduino terputus'], ['esp32', 'ESP32 terputus'],
+    ['uart', 'Komunikasi UART gagal'], ['wifi', 'WiFi terputus'],
+    ['servo', 'Servo mengalami gangguan'],
   ] as const
   return [...bins, ...faults.filter(([key]) => !telemetry[key]).map(([key, title]) => ({
     key, title, detail: 'Periksa status komponen di laboratorium simulasi.', severity: 'critical' as const,
@@ -245,6 +251,20 @@ const simulationAdapter: DeviceAdapter = {
 export const TELEMETRY_API_URL = 'https://pilah-monitor.vercel.app/api/telemetry'
 export const DEVICE_TIMEOUT_MS = 15000
 
+function readBoolean(obj: Record<string, unknown>, keys: string[]): boolean | undefined {
+  for (const key of keys) {
+    if (typeof obj[key] === 'boolean') return obj[key] as boolean
+  }
+  return undefined
+}
+
+function readNumber(obj: Record<string, unknown>, keys: string[]): number | undefined {
+  for (const key of keys) {
+    if (typeof obj[key] === 'number' && Number.isFinite(obj[key])) return obj[key] as number
+  }
+  return undefined
+}
+
 function parseRealReading(raw: unknown): {
   telemetry: Telemetry | null
   online: boolean
@@ -268,6 +288,25 @@ function parseRealReading(raw: unknown): {
   const hasInorganic = typeof reading.inorganic === 'number' && Number.isFinite(reading.inorganic)
   const hasAngle = typeof reading.angle === 'number' && Number.isFinite(reading.angle)
 
+  const explicitIntakeConnected = readBoolean(reading, [
+    'ultrasonicIntake', 'ultrasonic_intake', 'intakeSensor', 'intake_sensor', 'ultrasonic3', 'ultrasonic_3',
+  ])
+  const intakeDistanceRaw = readNumber(reading, [
+    'intakeDistance', 'intake_distance', 'ultrasonicIntakeDistance', 'ultrasonic_intake_distance',
+    'distanceIntake', 'distance_intake', 'distance3', 'jarakMasuk', 'jarak_masuk',
+  ])
+  const hasIntakeDistance = intakeDistanceRaw !== undefined && intakeDistanceRaw >= 0
+  const intakeDistance = hasIntakeDistance ? intakeDistanceRaw : 0
+  const explicitDetected = readBoolean(reading, [
+    'detected', 'wasteDetected', 'waste_detected', 'sampahMasuk', 'sampah_masuk',
+  ])
+  const ultrasonicIntake = explicitIntakeConnected !== undefined
+    ? explicitIntakeConnected
+    : (hasIntakeDistance || explicitDetected !== undefined)
+  const detected = explicitDetected !== undefined
+    ? explicitDetected
+    : (hasIntakeDistance ? intakeDistanceRaw > 0 && intakeDistanceRaw <= INTAKE_DETECT_THRESHOLD_CM : false)
+
   const arduino = typeof reading.arduino === 'boolean' ? reading.arduino : hasMoisture
   const uart = typeof reading.uart === 'boolean' ? reading.uart : arduino
   const esp32 = typeof reading.esp32 === 'boolean' ? reading.esp32 : true
@@ -276,7 +315,6 @@ function parseRealReading(raw: unknown): {
   const servo = typeof reading.servo === 'boolean' ? reading.servo : false
   const led = typeof reading.led === 'boolean' ? reading.led : false
   const buzzer = typeof reading.buzzer === 'boolean' ? reading.buzzer : false
-  const detected = typeof reading.detected === 'boolean' ? reading.detected : false
   const automatic = typeof reading.automatic === 'boolean' ? reading.automatic : true
 
   const reported: Partial<Record<keyof Telemetry, boolean>> = {
@@ -284,7 +322,9 @@ function parseRealReading(raw: unknown): {
     organic: hasOrganic,
     inorganic: hasInorganic,
     angle: hasAngle,
-    detected: typeof reading.detected === 'boolean',
+    detected: explicitDetected !== undefined || hasIntakeDistance,
+    ultrasonicIntake: explicitIntakeConnected !== undefined || hasIntakeDistance || explicitDetected !== undefined,
+    intakeDistance: hasIntakeDistance,
     sensor: typeof reading.sensor === 'boolean' || hasMoisture,
     arduino: typeof reading.arduino === 'boolean' || hasMoisture,
     esp32: true,
@@ -306,6 +346,8 @@ function parseRealReading(raw: unknown): {
       inorganic: hasInorganic ? (reading.inorganic as number) : 0,
       angle: hasAngle ? (reading.angle as number) : 90,
       detected,
+      ultrasonicIntake,
+      intakeDistance,
       sensor,
       arduino,
       esp32,
@@ -329,9 +371,11 @@ const realDeviceAdapter: DeviceAdapter = {
 }
 export const deviceService = (mode: Mode): DeviceAdapter => mode === 'simulation' ? simulationAdapter : realDeviceAdapter
 
+let realSyncInFlight = false
+
 export const usePilah = create<State>((set, get) => ({
   settings: load('settings', initialSettings),
-  telemetry: load('telemetry', openTelemetry()),
+  telemetry: { ...openTelemetry(), ...load<Partial<Telemetry>>('telemetry', {}) },
   realTelemetry: null,
   realOnline: false,
   realReported: {},
@@ -341,6 +385,8 @@ export const usePilah = create<State>((set, get) => ({
   running: false,
   storageError: false,
   syncRealTelemetry: async () => {
+    if (realSyncInFlight) return
+    realSyncInFlight = true
     try {
       const response = await fetch(TELEMETRY_API_URL, { cache: 'no-store' })
       if (!response.ok) {
@@ -356,6 +402,8 @@ export const usePilah = create<State>((set, get) => ({
       })
     } catch {
       set({ realOnline: false })
+    } finally {
+      realSyncInFlight = false
     }
   },
   command: (command) => deviceService(get().settings.mode).send(command),

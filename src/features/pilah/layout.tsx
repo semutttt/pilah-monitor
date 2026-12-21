@@ -47,7 +47,7 @@ function Workspace() {
     void syncRealTelemetry()
     const timer = window.setInterval(() => {
       void syncRealTelemetry()
-    }, 5000)
+    }, 2000)
     return () => window.clearInterval(timer)
   }, [settings.mode, syncRealTelemetry])
 
