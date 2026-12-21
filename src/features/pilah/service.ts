@@ -81,7 +81,7 @@ export const formatDate = (date: number) => displayDate.format(date)
 export const number = (value: number) => value.toLocaleString('id-ID', { maximumFractionDigits: 1 })
 export const wasteNames: Record<Waste, string> = { organic: 'Organik', inorganic: 'Anorganik', unknown: 'Tidak diketahui' }
 export const connections = [
-  ['arduino', 'Arduino nano'], ['esp32', 'ESP32'], ['uart', 'Komunikasi UART'], ['wifi', 'Koneksi WiFi'],
+  ['arduino', 'Arduino Nano'], ['esp32', 'ESP32'], ['uart', 'Komunikasi UART'], ['wifi', 'Koneksi WiFi'],
 ] as const
 export const clamp = (value: number) => Math.max(0, Math.min(100, value))
 
@@ -147,7 +147,7 @@ function activeConditions(telemetry: Telemetry, settings: Settings): Condition[]
   })
   const faults = [
     ['sensor', 'Sensor tidak memberikan data'], ['ultrasonicIntake', 'Ultrasonik sampah masuk terputus'],
-    ['arduino', 'Arduino terputus'], ['esp32', 'ESP32 terputus'],
+    ['arduino', 'Arduino Nano terputus'], ['esp32', 'ESP32 terputus'],
     ['uart', 'Komunikasi UART gagal'], ['wifi', 'WiFi terputus'],
     ['servo', 'Servo mengalami gangguan'],
   ] as const

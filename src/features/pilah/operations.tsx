@@ -106,7 +106,7 @@ export function Monitoring() {
         <Panel title='Aktuator dan Koneksi'>
           <div className='divide-y divide-border'>
   {[
-    ['arduino', 'Arduino nano'],
+    ['arduino', 'Arduino Nano'],
     ['esp32', 'ESP32'],
     ['uart', 'Komunikasi UART'],
     ['wifi', 'Koneksi WiFi'],
@@ -219,7 +219,7 @@ export function Simulation() {
 }
 
 const devices: { name: string; description: string; icon: LucideIcon; key: keyof Telemetry; optional?: boolean }[] = [
-  { name: 'Arduino Uno', icon: Cpu, key: 'arduino', description: 'Memproses input sensor dan mengendalikan aktuator.' },
+  { name: 'Arduino Nano', icon: Cpu, key: 'arduino', description: 'Memproses input sensor dan mengendalikan aktuator.' },
   { name: 'ESP32', icon: Wifi, key: 'esp32', description: 'Mengirim telemetri melalui jaringan WiFi.' },
   { name: 'Sensor kapasitif', icon: Droplets, key: 'sensor', description: 'Membaca kelembapan untuk klasifikasi awal.' },
   { name: 'Ultrasonik organik', icon: Radar, key: 'arduino', description: 'Mengukur permukaan isi wadah organik.' },
@@ -245,7 +245,7 @@ export function Devices() {
           activeTelemetry &&
           !optional &&
           (key === 'led' || key === 'buzzer' ? activeTelemetry.arduino : activeTelemetry[key]) &&
-          (simulated || realReported[key] || (key === 'arduino' && activeTelemetry.arduino)),
+          (simulated || realReported[key] || ((key === 'arduino' || key === 'led' || key === 'buzzer') && activeTelemetry.arduino)),
         )
         const operational = attached && Boolean(activeTelemetry?.[key])
         return <Panel key={name} title={name} subtitle={description} action={<span className='tone-green grid size-10 shrink-0 place-items-center rounded-lg'><Icon size={18}/></span>}>
