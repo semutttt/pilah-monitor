@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Activity, AudioLines, CircleGauge, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
+import { Activity, AudioLines, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -46,9 +46,9 @@ export function Monitoring() {
     : hasApiReading && telemetry.ultrasonicIntake
   const updatedAt = settings.mode === 'real' ? (hasApiReading ? telemetry.timestamp : null) : telemetry.timestamp
   return <>
-    <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor, aktuator, dan koneksi PILAH-001.'/>
+    <PageHeading title='Monitoring Real-Time' description='Pantau pembacaan sensor dan koneksi PILAH-001.'/>
     {settings.mode === 'real' && !hasApiReading ? <Panel title='Telemetri perangkat'><Empty text='Menunggu koneksi dari perangkat fisik.'/></Panel> : <>
-      <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Pembacaan langsung'>
+      <section className='grid min-w-0 gap-3 sm:grid-cols-3' aria-label='Pembacaan langsung'>
         <Metric
   title='Kelembapan'
   value={moisture == null ? '—' : number(moisture) + '%'}
@@ -71,7 +71,6 @@ export function Monitoring() {
           icon={Radar}
           tone='lime'
         />
-        <Metric title='Posisi Servo' value={telemetry.servo ? number(telemetry.angle) + '°' : '—'} note='Sudut aktuator MG996R' icon={CircleGauge}/>
         <Metric
   title='Pembaruan'
   value={updatedAt ? formatTime(updatedAt) : '—'}
@@ -103,17 +102,13 @@ export function Monitoring() {
             </p>
           </div>
         </Panel>
-        <Panel title='Aktuator dan Koneksi'>
+        <Panel title='Status Koneksi'>
           <div className='divide-y divide-border'>
   {[
     ['arduino', 'Arduino Nano'],
     ['esp32', 'ESP32'],
     ['uart', 'Komunikasi UART'],
     ['wifi', 'Koneksi WiFi'],
-    ['ultrasonicIntake', 'Ultrasonik sampah masuk'],
-    ['servo', 'Servo'],
-    ['led', 'LED'],
-    ['buzzer', 'Buzzer'],
   ].map(([key, title]) => {
     const telemetryKey = key as keyof Telemetry
     const reportedByApi = settings.mode === 'simulation' || Boolean(realReported[telemetryKey])
