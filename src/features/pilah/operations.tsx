@@ -81,8 +81,28 @@ export function Monitoring() {
       </section>
       <section className='grid min-w-0 gap-4 md:grid-cols-2'>
         <Panel title='Sensor Ultrasonik' subtitle='Pembacaan ketiga sensor ultrasonik secara real-time.'>
-          <Capacity label='Wadah organik' percent={telemetry.organic} warningLevel={settings.warningLevel} distance={settings.depthOrganic * (1 - telemetry.organic / 100)} tone='green'/>
-          <Capacity label='Wadah anorganik' percent={telemetry.inorganic} warningLevel={settings.warningLevel} distance={settings.depthInorganic * (1 - telemetry.inorganic / 100)} tone='lime'/>
+          <Capacity
+            label='Wadah organik'
+            percent={telemetry.organic}
+            warningLevel={settings.warningLevel}
+            distance={
+              settings.mode === 'real' && hasApiReading && realReported.organicDistance
+                ? telemetry.organicDistance
+                : settings.depthOrganic * (1 - telemetry.organic / 100)
+            }
+            tone='green'
+          />
+          <Capacity
+            label='Wadah anorganik'
+            percent={telemetry.inorganic}
+            warningLevel={settings.warningLevel}
+            distance={
+              settings.mode === 'real' && hasApiReading && realReported.inorganicDistance
+                ? telemetry.inorganicDistance
+                : settings.depthInorganic * (1 - telemetry.inorganic / 100)
+            }
+            tone='lime'
+          />
           <div className='capacity-row space-y-2 rounded-xl border border-border p-3.5'>
             <div className='flex flex-wrap items-center gap-2.5'>
               <span className='tone-blue grid size-8 shrink-0 place-items-center rounded-lg'><Radar size={16}/></span>

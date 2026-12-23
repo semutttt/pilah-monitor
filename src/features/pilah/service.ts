@@ -20,6 +20,8 @@ export type Telemetry = {
   moisture: number
   organic: number
   inorganic: number
+  organicDistance: number
+  inorganicDistance: number
   angle: number
   detected: boolean
   ultrasonicIntake: boolean
@@ -65,7 +67,8 @@ const initialSettings: Settings = {
   depthOrganic: 40, depthInorganic: 40, warningLevel: 80, mode: 'simulation',
 }
 const openTelemetry = (organic = 68, inorganic = 42): Telemetry => ({
-  moisture: 67, organic, inorganic, angle: 90, detected: false,
+  moisture: 67, organic, inorganic, organicDistance: -1, inorganicDistance: -1,
+  angle: 90, detected: false,
   ultrasonicIntake: true, intakeDistance: 25, sensor: true,
   arduino: true, esp32: true, uart: true, wifi: true, servo: true,
   led: true, buzzer: false, automatic: true, timestamp: Date.now(),
@@ -288,15 +291,33 @@ function parseRealReading(raw: unknown): {
   const hasInorganic = typeof reading.inorganic === 'number' && Number.isFinite(reading.inorganic)
   const hasAngle = typeof reading.angle === 'number' && Number.isFinite(reading.angle)
 
+  // Dukungan field dari ESP32 saat ini: s1/organik, s2/anorganik, s3/masuk (jarak dalam cm; -1 = tidak terbaca)
+  const { settings } = usePilah.getState()
+  const organicDistanceRaw = readNumber(reading, ['organik', 's1', 'organicDistance', 'organic_distance'])
+  const inorganicDistanceRaw = readNumber(reading, ['anorganik', 's2', 'inorganicDistance', 'inorganic_distance'])
+  const hasOrganicDistance = organicDistanceRaw !== undefined && organicDistanceRaw >= 0
+  const hasInorganicDistance = inorganicDistanceRaw !== undefined && inorganicDistanceRaw >= 0
+  const organic = hasOrganic
+    ? (reading.organic as number)
+    : hasOrganicDistance
+      ? clamp(Math.round((1 - organicDistanceRaw / Math.max(1, settings.depthOrganic)) * 100))
+      : 0
+  const inorganic = hasInorganic
+    ? (reading.inorganic as number)
+    : hasInorganicDistance
+      ? clamp(Math.round((1 - inorganicDistanceRaw / Math.max(1, settings.depthInorganic)) * 100))
+      : 0
+
   const explicitIntakeConnected = readBoolean(reading, [
     'ultrasonicIntake', 'ultrasonic_intake', 'intakeSensor', 'intake_sensor', 'ultrasonic3', 'ultrasonic_3',
   ])
   const intakeDistanceRaw = readNumber(reading, [
+    'masuk', 's3',
     'intakeDistance', 'intake_distance', 'ultrasonicIntakeDistance', 'ultrasonic_intake_distance',
     'distanceIntake', 'distance_intake', 'distance3', 'jarakMasuk', 'jarak_masuk',
   ])
   const hasIntakeDistance = intakeDistanceRaw !== undefined && intakeDistanceRaw >= 0
-  const intakeDistance = hasIntakeDistance ? intakeDistanceRaw : 0
+  const intakeDistance = hasIntakeDistance ? intakeDistanceRaw : -1
   const explicitDetected = readBoolean(reading, [
     'detected', 'wasteDetected', 'waste_detected', 'sampahMasuk', 'sampah_masuk',
   ])
@@ -312,25 +333,31 @@ function parseRealReading(raw: unknown): {
   const esp32 = typeof reading.esp32 === 'boolean' ? reading.esp32 : true
   const wifi = typeof reading.wifi === 'boolean' ? reading.wifi : true
   const sensor = typeof reading.sensor === 'boolean' ? reading.sensor : hasMoisture
-  const servo = typeof reading.servo === 'boolean' ? reading.servo : false
+  const servo = typeof reading.servo === 'boolean'
+    ? reading.servo
+    : typeof reading.servo_active === 'number'
+      ? reading.servo_active === 1
+      : false
   const led = typeof reading.led === 'boolean' ? reading.led : false
   const buzzer = typeof reading.buzzer === 'boolean' ? reading.buzzer : false
   const automatic = typeof reading.automatic === 'boolean' ? reading.automatic : true
 
   const reported: Partial<Record<keyof Telemetry, boolean>> = {
     moisture: hasMoisture,
-    organic: hasOrganic,
-    inorganic: hasInorganic,
+    organic: hasOrganic || hasOrganicDistance,
+    inorganic: hasInorganic || hasInorganicDistance,
+    organicDistance: hasOrganicDistance,
+    inorganicDistance: hasInorganicDistance,
     angle: hasAngle,
     detected: explicitDetected !== undefined || hasIntakeDistance,
-    ultrasonicIntake: explicitIntakeConnected !== undefined || hasIntakeDistance || explicitDetected !== undefined,
+    ultrasonicIntake: explicitIntakeConnected !== undefined || intakeDistanceRaw !== undefined || explicitDetected !== undefined,
     intakeDistance: hasIntakeDistance,
     sensor: typeof reading.sensor === 'boolean' || hasMoisture,
     arduino: typeof reading.arduino === 'boolean' || hasMoisture,
     esp32: true,
     uart: typeof reading.uart === 'boolean' || arduino,
     wifi: true,
-    servo: typeof reading.servo === 'boolean',
+    servo: typeof reading.servo === 'boolean' || typeof reading.servo_active === 'number',
     led: typeof reading.led === 'boolean',
     buzzer: typeof reading.buzzer === 'boolean',
     automatic: typeof reading.automatic === 'boolean',
@@ -342,8 +369,10 @@ function parseRealReading(raw: unknown): {
     reported,
     telemetry: {
       moisture,
-      organic: hasOrganic ? (reading.organic as number) : 0,
-      inorganic: hasInorganic ? (reading.inorganic as number) : 0,
+      organic,
+      inorganic,
+      organicDistance: hasOrganicDistance ? organicDistanceRaw : -1,
+      inorganicDistance: hasInorganicDistance ? inorganicDistanceRaw : -1,
       angle: hasAngle ? (reading.angle as number) : 90,
       detected,
       ultrasonicIntake,
