@@ -67,7 +67,7 @@ export function HistoryPage() {
             <Button size='icon' variant='outline' className='size-11' aria-label='Halaman berikutnya' disabled={current >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={17}/></Button>
           </div>
         </div>
-      </> : <Empty text={settings.mode === 'real' && !history.length ? 'Belum ada pemilahan dari alat. Biarkan dashboard terbuka agar pemilahan tercatat.' : 'Tidak ada transaksi yang cocok dengan filter.'}/>}
+      </> : <Empty text={settings.mode === 'real' && !history.length ? 'Belum ada pemilahan dari alat.' : 'Tidak ada transaksi yang cocok dengan filter.'}/>}
     </Panel>
   </>
 }

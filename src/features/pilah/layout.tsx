@@ -38,9 +38,15 @@ function Workspace() {
   const current = groups.flatMap(({ pages }) => [...pages]).find(({ to }) => to === pathname)
   const { setOpenMobile, toggleSidebar, isMobile } = useSidebar()
   const { resolvedTheme, setTheme } = useTheme()
-  const { settings, running, speed, notices, storageError, realOnline, realTelemetry, syncRealTelemetry } = usePilah()
+  const { settings, running, speed, notices, storageError, realOnline, realTelemetry, syncRealTelemetry, syncSettings } = usePilah()
   const unread = settings.mode === 'simulation' ? notices.filter((notice) => !notice.read).length : 0
   const operator = settings.operator.trim().slice(0, 2).toUpperCase() || 'OP'
+
+  useEffect(() => {
+    void syncSettings()
+    const timer = window.setInterval(() => void syncSettings(), 60000)
+    return () => window.clearInterval(timer)
+  }, [syncSettings])
 
   useEffect(() => {
     if (settings.mode !== 'real') return

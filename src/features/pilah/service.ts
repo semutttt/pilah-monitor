@@ -67,7 +67,7 @@ interface DeviceAdapter {
 
 const initialSettings: Settings = {
   appName: 'Pilah Monitor', operator: 'Operator', threshold: 55, dry: 0, wet: 100,
-  depthOrganic: 40, depthInorganic: 40, warningLevel: 80, mode: 'simulation',
+  depthOrganic: 40, depthInorganic: 40, warningLevel: 80, mode: 'real',
 }
 const openTelemetry = (organic = 68, inorganic = 42): Telemetry => ({
   moisture: 67, organic, inorganic, organicDistance: -1, inorganicDistance: -1,
@@ -169,6 +169,7 @@ export function classify(telemetry: Telemetry, settings: Settings): Waste {
   return calibrated >= settings.threshold ? 'organic' : 'inorganic'
 }
 
+export type ShareResult = 'shared' | 'wrong-password' | 'not-configured' | 'failed'
 type State = {
   settings: Settings
   telemetry: Telemetry
@@ -176,13 +177,18 @@ type State = {
   realOnline: boolean
   realReported: Partial<Record<keyof Telemetry, boolean>>
   history: SortingRecord[]
-  /** Pemilahan dari perangkat fisik, disimpan terpisah dari riwayat simulasi. */
+  /** Pemilahan dari Firebase beserta catatan lama yang hanya ada di peramban ini. */
   realHistory: SortingRecord[]
+  deviceSorts: DeviceSort[]
+  /** Waktu pengaturan bersama yang terakhir diterapkan di peramban ini. */
+  settingsVersion: number
   notices: Notice[]
   running: boolean
   speed: number
   storageError: boolean
   syncRealTelemetry: () => Promise<void>
+  syncSettings: () => Promise<void>
+  shareSettings: (settings: Settings, password: string) => Promise<ShareResult>
   command: (command: DeviceCommand) => boolean
   setRunning: (running: boolean) => void
   setSpeed: (speed: number) => void
@@ -190,7 +196,7 @@ type State = {
   updateNotices: (update: (previous: Notice[]) => Notice[]) => void
   reset: () => void
 }
-type Persistent = Pick<State, 'settings' | 'telemetry' | 'history' | 'notices' | 'speed'>
+type Persistent = Pick<State, 'settings' | 'settingsVersion' | 'telemetry' | 'history' | 'notices' | 'speed'>
 function persist(update: Partial<Persistent>) {
   return Object.entries(update).map(([key, value]) => save(key, value)).every(Boolean)
 }
@@ -256,6 +262,7 @@ const simulationAdapter: DeviceAdapter = {
 }
 
 export const TELEMETRY_API_URL = 'https://pilah-monitor.vercel.app/api/telemetry'
+export const SETTINGS_API_URL = 'https://pilah-monitor.vercel.app/api/settings'
 export const DEVICE_TIMEOUT_MS = 15000
 
 function readBoolean(obj: Record<string, unknown>, keys: string[]): boolean | undefined {
@@ -271,6 +278,11 @@ function readNumber(obj: Record<string, unknown>, keys: string[]): number | unde
   }
   return undefined
 }
+
+/** Kapasitas wadah (persen) dari jarak ultrasonik (cm), atau null jika sensor tidak membaca. */
+const levelFromDistance = (distance: number | undefined, depth: number) => distance !== undefined && distance >= 0
+  ? clamp(Math.round((1 - distance / Math.max(1, depth)) * 100))
+  : null
 
 export function parseRealReading(raw: unknown, settings: Settings): {
   telemetry: Telemetry | null
@@ -300,16 +312,8 @@ export function parseRealReading(raw: unknown, settings: Settings): {
   const inorganicDistanceRaw = readNumber(reading, ['anorganik', 's2', 'inorganicDistance', 'inorganic_distance'])
   const hasOrganicDistance = organicDistanceRaw !== undefined && organicDistanceRaw >= 0
   const hasInorganicDistance = inorganicDistanceRaw !== undefined && inorganicDistanceRaw >= 0
-  const organic = hasOrganic
-    ? (reading.organic as number)
-    : hasOrganicDistance
-      ? clamp(Math.round((1 - organicDistanceRaw / Math.max(1, settings.depthOrganic)) * 100))
-      : 0
-  const inorganic = hasInorganic
-    ? (reading.inorganic as number)
-    : hasInorganicDistance
-      ? clamp(Math.round((1 - inorganicDistanceRaw / Math.max(1, settings.depthInorganic)) * 100))
-      : 0
+  const organic = hasOrganic ? (reading.organic as number) : levelFromDistance(organicDistanceRaw, settings.depthOrganic) ?? 0
+  const inorganic = hasInorganic ? (reading.inorganic as number) : levelFromDistance(inorganicDistanceRaw, settings.depthInorganic) ?? 0
 
   const explicitIntakeConnected = readBoolean(reading, [
     'ultrasonicIntake', 'ultrasonic_intake', 'intakeSensor', 'intake_sensor', 'ultrasonic3', 'ultrasonic_3',
@@ -389,22 +393,28 @@ export function parseRealReading(raw: unknown, settings: Settings): {
   }
 }
 
+/** Satu pemilahan yang dicatat API di Firebase. Jarak wadah dalam cm; -1 berarti tidak terbaca. */
+export type DeviceSort = { timestamp: number; moisture: number; kategori?: string; organik?: number; anorganik?: number }
+
 /**
- * Mengubah satu bacaan alat menjadi catatan pemilahan, atau null jika tidak ada sampah.
- * Nano selalu menggerakkan servo ketika jarak sampah masuk 1–15 cm, lalu mengirim bacaan itu,
- * jadi setiap bacaan baru dengan sampah terdeteksi mewakili satu pemilahan.
+ * Menyusun riwayat alat. Kapasitas dihitung dari jarak saat ditampilkan agar mengikuti kedalaman wadah terbaru.
  * `success` berarti servo diperintahkan memilah; alat tidak punya sensor untuk memastikan sampah jatuh.
  */
-export function recordFromReading({ telemetry, reported }: ReturnType<typeof parseRealReading>): SortingRecord | null {
-  if (!telemetry || !telemetry.detected || !reported.detected || !reported.moisture) return null
-  const waste = telemetry.moisture > DEVICE_ORGANIC_THRESHOLD ? 'organic' : 'inorganic'
-  return {
-    id: 'ALT-' + telemetry.timestamp.toString(36).toUpperCase(),
-    timestamp: telemetry.timestamp, waste, moisture: telemetry.moisture, success: true, servo: DEVICE_SERVO[waste],
-    organic: reported.organic ? telemetry.organic : null,
-    inorganic: reported.inorganic ? telemetry.inorganic : null,
-    available: connections.filter(([key]) => telemetry[key]).length * 25,
-  }
+function deviceHistory(sorts: DeviceSort[], settings: Settings): SortingRecord[] {
+  const records = sorts.map((sort): SortingRecord => {
+    const organic = sort.kategori ? sort.kategori === 'ORGANIK' : sort.moisture > DEVICE_ORGANIC_THRESHOLD
+    const waste = organic ? 'organic' : 'inorganic'
+    return {
+      id: 'ALT-' + sort.timestamp.toString(36).toUpperCase(),
+      timestamp: sort.timestamp, waste, moisture: sort.moisture, success: true, servo: DEVICE_SERVO[waste],
+      organic: levelFromDistance(sort.organik, settings.depthOrganic),
+      inorganic: levelFromDistance(sort.anorganik, settings.depthInorganic),
+      available: 100, // Data hanya sampai ke API jika seluruh jalur Nano, UART, ESP32, dan WiFi aktif
+    }
+  })
+  // Catatan sebelum riwayat pindah ke Firebase hanya ada di peramban ini
+  const unique = new Map([...load<SortingRecord[]>('realHistory', []), ...records].map((row) => [row.id, row]))
+  return [...unique.values()].sort((a, b) => b.timestamp - a.timestamp)
 }
 
 const realDeviceAdapter: DeviceAdapter = {
@@ -416,16 +426,21 @@ const realDeviceAdapter: DeviceAdapter = {
 }
 export const deviceService = (mode: Mode): DeviceAdapter => mode === 'simulation' ? simulationAdapter : realDeviceAdapter
 
+/** Permintaan berikutnya mundur sedikit agar pemilahan yang terlambat tersimpan tidak terlewat. */
+const SYNC_OVERLAP_MS = 60000
 let realSyncInFlight = false
+const startingSettings = { ...initialSettings, ...load<Partial<Settings>>('settings', {}) }
 
 export const usePilah = create<State>((set, get) => ({
-  settings: load('settings', initialSettings),
+  settings: startingSettings,
+  settingsVersion: load('settingsVersion', 0),
   telemetry: { ...openTelemetry(), ...load<Partial<Telemetry>>('telemetry', {}) },
   realTelemetry: null,
   realOnline: false,
   realReported: {},
   history: load<SortingRecord[] | null>('history', null) ?? demoHistory(),
-  realHistory: load<SortingRecord[]>('realHistory', []),
+  realHistory: deviceHistory([], startingSettings),
+  deviceSorts: [],
   notices: load('notices', noticesSeed),
   speed: load('speed', 2500),
   running: false,
@@ -434,7 +449,9 @@ export const usePilah = create<State>((set, get) => ({
     if (realSyncInFlight) return
     realSyncInFlight = true
     try {
-      const response = await fetch(TELEMETRY_API_URL, { cache: 'no-store' })
+      const newest = get().deviceSorts.reduce((time, { timestamp }) => Math.max(time, timestamp), 0)
+      const since = Math.max(0, newest - SYNC_OVERLAP_MS)
+      const response = await fetch(`${TELEMETRY_API_URL}?since=${since}`, { cache: 'no-store' })
       if (!response.ok) {
         set({ realOnline: false })
         return
@@ -446,12 +463,11 @@ export const usePilah = create<State>((set, get) => ({
         realOnline: parsed.online,
         realReported: parsed.reported,
       })
-      const record = recordFromReading(parsed)
-      if (record && !get().realHistory.some(({ id }) => id === record.id)) {
-        // Gabungkan dengan penyimpanan agar catatan dari tab lain tidak tertimpa.
-        const merged = new Map([...load<SortingRecord[]>('realHistory', []), ...get().realHistory, record].map((row) => [row.id, row]))
-        const realHistory = [...merged.values()].sort((a, b) => b.timestamp - a.timestamp)
-        set({ realHistory, storageError: !save('realHistory', realHistory) })
+      const known = new Set(get().deviceSorts.map(({ timestamp }) => timestamp))
+      const added = ((data?.sorts ?? []) as DeviceSort[]).filter(({ timestamp }) => !known.has(timestamp))
+      if (added.length) {
+        const deviceSorts = [...get().deviceSorts, ...added]
+        set({ deviceSorts, realHistory: deviceHistory(deviceSorts, get().settings) })
       }
     } catch {
       set({ realOnline: false })
@@ -464,8 +480,37 @@ export const usePilah = create<State>((set, get) => ({
   setSpeed: (speed) => set({ speed, storageError: !persist({ speed }) }),
   saveSettings: (settings) => set((state) => {
     const notices = settings.mode === 'simulation' ? announce(state, state.telemetry, settings) : state.notices
-    return { settings, notices, running: false, storageError: !persist({ settings, notices }) }
+    return { settings, notices, realHistory: deviceHistory(state.deviceSorts, settings), running: false, storageError: !persist({ settings, notices }) }
   }),
+  syncSettings: async () => {
+    try {
+      const response = await fetch(SETTINGS_API_URL, { cache: 'no-store' })
+      if (!response.ok) return
+      const { shared } = await response.json() as { shared: { settings: Settings; updatedAt: number } | null }
+      if (!shared || shared.updatedAt <= get().settingsVersion) return
+      get().saveSettings({ ...get().settings, ...shared.settings })
+      set({ settingsVersion: shared.updatedAt, ...(!persist({ settingsVersion: shared.updatedAt }) && { storageError: true }) })
+    } catch {
+      // Pengaturan di peramban tetap dipakai sampai API dapat dihubungi
+    }
+  },
+  shareSettings: async (settings, password) => {
+    try {
+      const response = await fetch(SETTINGS_API_URL, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${encodeURIComponent(password)}` },
+        body: JSON.stringify(settings),
+      })
+      if (response.status === 401) return 'wrong-password'
+      if (response.status === 503) return 'not-configured'
+      if (!response.ok) return 'failed'
+      const { shared } = await response.json() as { shared: { updatedAt: number } }
+      set({ settingsVersion: shared.updatedAt, ...(!persist({ settingsVersion: shared.updatedAt }) && { storageError: true }) })
+      return 'shared'
+    } catch {
+      return 'failed'
+    }
+  },
   updateNotices: (update) => set((state) => {
     const notices = update(state.notices)
     return { notices, storageError: !persist({ notices }) }

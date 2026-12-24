@@ -6,13 +6,20 @@ import { activeHistory, filterHistory, summarize, usePilah } from './service'
 const range = { period: 'week' as const, start: '', end: '' }
 const initial = usePilah.getState()
 let clock = 0
-/** Bacaan seperti yang dikirim ESP32, ditambah timestamp dari server. */
-const reading = (masuk: number, moisture: number, extra = {}) => ({
-  moisture, raw: 500, s3: masuk, masuk, s1: 10, s2: -1, organik: 10, anorganik: -1, timestamp: Date.now() - 10000 + clock++, ...extra,
+/** Pemilahan seperti yang disimpan API di Firebase. */
+const sort = (moisture: number, extra = {}) => ({
+  timestamp: Date.now() - 10000 + clock++, moisture, kategori: moisture > 70 ? 'ORGANIK' : 'ANORGANIK', organik: 10, anorganik: -1, ...extra,
 })
-async function sync(value: unknown) {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reading: value }))))
+const live = { anorganik: 386, detected: false, device_id: 'PILAH-001', kategori: 'ANORGANIK', masuk: 388, moisture: 70, organik: 23, raw: 515, s1: 23, s2: 386, s3: 388, servo_active: 1, ultrasonicIntake: true }
+function respond(body: unknown, status = 200) {
+  const mock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }))
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+async function sync(sorts: unknown[] = [], reading: unknown = null) {
+  const mock = respond({ reading, sorts })
   await usePilah.getState().syncRealTelemetry()
+  return mock.mock.calls[0][0]
 }
 async function exported(run: () => void) {
   let blob: Blob | undefined
@@ -31,48 +38,64 @@ describe('pencatatan perangkat fisik', () => {
   })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('mencatat satu pemilahan per bacaan dengan sampah terdeteksi', async () => {
-    const wet = reading(8, 71)
-    await sync(wet)
-    await sync(wet)
-    await sync(reading(40, 90))
-    await sync(reading(-1, 90))
-    await sync(reading(15, 70))
+  it('menampilkan riwayat dari Firebase tanpa duplikat, walau alat sedang offline', async () => {
+    const first = sort(71)
+    expect(await sync([first])).toMatch(/\?since=0$/)
+    const url = await sync([first, sort(70)])
+    expect(url).toMatch(new RegExp(`since=${first.timestamp - 60000}$`))
+    expect(usePilah.getState().realOnline).toBe(false)
     expect(usePilah.getState().realHistory.map(({ waste, servo, organic, inorganic }) => ({ waste, servo, organic, inorganic }))).toEqual([
       { waste: 'inorganic', servo: 135, organic: 75, inorganic: null },
       { waste: 'organic', servo: 45, organic: 75, inorganic: null },
     ])
   })
 
-  it('membaca format respons API dan mengutamakan jarak daripada detected', async () => {
-    const api = { anorganik: 386, detected: false, device_id: 'PILAH-001', kategori: 'ANORGANIK', masuk: 388, moisture: 70, organik: 23, raw: 515, s1: 23, s2: 386, s3: 388, servo_active: 1, timestamp: Date.now() - 5000, ultrasonicIntake: true }
-    await sync(api)
+  it('mempertahankan catatan lama di peramban ini', async () => {
+    const old = { id: 'ALT-LAMA', timestamp: Date.now() - 864e5, waste: 'inorganic', moisture: 20, success: true, servo: 135, organic: 0, inorganic: 80, available: 100 }
+    localStorage.setItem('pilah-v1-realHistory', JSON.stringify([old]))
+    await sync([sort(80)])
+    expect(usePilah.getState().realHistory).toHaveLength(2)
+    expect(usePilah.getState().realHistory[1]).toEqual(old)
+  })
+
+  it('membaca format bacaan API dan mengutamakan jarak daripada detected', async () => {
+    await sync([], { ...live, timestamp: Date.now() - 5000 })
     expect(usePilah.getState().realTelemetry).toMatchObject({ organic: 43, inorganic: 0, intakeDistance: 388, detected: false })
-    await sync({ ...api, masuk: -1, s3: -1, detected: true, timestamp: api.timestamp + 1 })
+    await sync([], { ...live, masuk: -1, s3: -1, detected: true, timestamp: Date.now() - 4000 })
+    expect(usePilah.getState().realTelemetry).toMatchObject({ detected: false })
     expect(usePilah.getState().realHistory).toEqual([])
-    await sync({ ...api, masuk: 8, s3: 8, timestamp: api.timestamp + 2 })
-    expect(usePilah.getState().realHistory).toHaveLength(1)
   })
 
-  it('mengabaikan bacaan lama dan tidak mengubah riwayat simulasi', async () => {
-    const before = usePilah.getState().history
-    await sync(reading(8, 80, { timestamp: Date.now() - 60000 }))
-    expect(usePilah.getState().realHistory).toEqual([])
-    await sync(reading(8, 80))
-    expect(activeHistory(usePilah.getState())).toHaveLength(1)
-    expect(usePilah.getState().history).toBe(before)
+  it('menghitung ulang kapasitas riwayat saat kedalaman wadah berubah', async () => {
+    await sync([sort(80)])
+    usePilah.getState().saveSettings({ ...usePilah.getState().settings, depthOrganic: 20 })
+    expect(usePilah.getState().realHistory[0].organic).toBe(50)
   })
 
-  it('menggabungkan catatan dari tab lain', async () => {
-    await sync(reading(8, 80))
-    usePilah.setState({ realHistory: [] })
-    await sync(reading(8, 20))
-    expect(JSON.parse(localStorage.getItem('pilah-v1-realHistory')!)).toHaveLength(2)
+  it('menerapkan pengaturan bersama sekali, tanpa menimpa perubahan lokal sesudahnya', async () => {
+    const settings = { ...initial.settings, mode: 'real', depthOrganic: 25 }
+    respond({ shared: { settings, updatedAt: 100 } })
+    await usePilah.getState().syncSettings()
+    expect(usePilah.getState().settings.depthOrganic).toBe(25)
+    usePilah.getState().saveSettings({ ...usePilah.getState().settings, depthOrganic: 30 })
+    await usePilah.getState().syncSettings()
+    expect(usePilah.getState().settings.depthOrganic).toBe(30)
+    respond({ shared: null })
+    await usePilah.getState().syncSettings()
+    expect(usePilah.getState().settings.depthOrganic).toBe(30)
+  })
+
+  it('membedakan hasil penyimpanan pengaturan bersama', async () => {
+    const share = () => usePilah.getState().shareSettings(usePilah.getState().settings, 'rahasia é')
+    respond({}, 401); expect(await share()).toBe('wrong-password')
+    respond({}, 503); expect(await share()).toBe('not-configured')
+    const mock = respond({ shared: { updatedAt: 200 } }); expect(await share()).toBe('shared')
+    expect(mock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer rahasia%20%C3%A9' })
+    expect(usePilah.getState().settingsVersion).toBe(200)
   })
 
   it('mengekspor Excel dari data alat, termasuk saat kapasitas tidak dilaporkan', async () => {
-    await sync(reading(8, 80))
-    await sync(reading(8, 20))
+    await sync([sort(80), sort(20)])
     const rows = filterHistory(activeHistory(usePilah.getState()), range)
     expect(summarize(rows)).toMatchObject({ success: 2, organic: 1, inorganic: 1, inorganicSamples: 0 })
     const report = await exported(() => exportReport(rows, range, 'real'))

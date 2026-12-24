@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTheme } from '@/context/theme-provider'
 import { PageHeading, Panel, Select } from './shared'
-import { usePilah, type Mode, type Settings } from './service'
+import { usePilah, type Mode, type Settings, type ShareResult } from './service'
 
 function Numeric({ label, value, min, max, onChange }: { label: string; value: string; min: number; max: number; onChange: (value: string) => void }) {
   return <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>{label}</span>
@@ -16,14 +16,28 @@ function Numeric({ label, value, min, max, onChange }: { label: string; value: s
 const numericKeys = ['threshold', 'dry', 'wet', 'depthOrganic', 'depthInorganic', 'warningLevel'] as const
 type NumericKey = (typeof numericKeys)[number]
 
+const shareMessages: Record<Exclude<ShareResult, 'shared'>, string> = {
+  'wrong-password': 'Kata sandi admin salah. Pengaturan hanya tersimpan di perangkat ini.',
+  'not-configured': 'PILAH_ADMIN_PASSWORD belum diatur di Vercel. Pengaturan hanya tersimpan di perangkat ini.',
+  failed: 'Server tidak dapat dihubungi. Pengaturan hanya tersimpan di perangkat ini.',
+}
+
 export function SettingsPage() {
-  const { settings, saveSettings } = usePilah()
+  // Isian dimuat ulang ketika pengaturan bersama dari perangkat lain diterapkan
+  const version = usePilah((state) => state.settingsVersion)
+  return <SettingsForm key={version}/>
+}
+
+function SettingsForm() {
+  const { settings, saveSettings, shareSettings } = usePilah()
+  const [password, setPassword] = useState('')
+  const [saving, setSaving] = useState(false)
   const { theme, setTheme } = useTheme()
   const [profile, setProfile] = useState({ appName: settings.appName, operator: settings.operator, mode: settings.mode })
   const [draft, setDraft] = useState(() => Object.fromEntries(numericKeys.map((key) => [key, String(settings[key])])) as Record<NumericKey, string>)
   const [error, setError] = useState('')
   const field = (key: NumericKey) => ({ value: draft[key], onChange: (value: string) => setDraft((previous) => ({ ...previous, [key]: value })) })
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     const values = Object.fromEntries(numericKeys.map((key) => [key, Number(draft[key])])) as Pick<Settings, NumericKey>
     if (values.wet <= values.dry) {
@@ -36,9 +50,18 @@ export function SettingsPage() {
       setError('Isi nama aplikasi dan nama operator.')
       return
     }
-    saveSettings({ ...values, ...profile, appName, operator })
+    const next = { ...values, ...profile, appName, operator }
+    saveSettings(next)
     setError('')
-    toast.success('Pengaturan disimpan')
+    if (!password) {
+      toast.success('Pengaturan disimpan di perangkat ini')
+      return
+    }
+    setSaving(true)
+    const result = await shareSettings(next, password)
+    setSaving(false)
+    if (result === 'shared') toast.success('Pengaturan diterapkan ke semua perangkat')
+    else setError(shareMessages[result])
   }
   return <>
     <PageHeading title='Pengaturan' description='Sesuaikan kalibrasi sensor, kapasitas wadah, mode sistem, dan profil.'/>
@@ -71,9 +94,12 @@ export function SettingsPage() {
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Nama aplikasi</span><Input required maxLength={38} value={profile.appName} onChange={(event) => setProfile((previous) => ({ ...previous, appName: event.target.value }))} className='min-h-11 w-full'/></label>
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Nama operator</span><Input required maxLength={38} value={profile.operator} onChange={(event) => setProfile((previous) => ({ ...previous, operator: event.target.value }))} className='min-h-11 w-full'/></label>
         </Panel>
+        <Panel title='Terapkan ke Semua Perangkat' subtitle='Tanpa kata sandi, pengaturan hanya tersimpan di perangkat ini.'>
+          <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin (opsional)</span><Input type='password' autoComplete='current-password' value={password} onChange={(event) => setPassword(event.target.value)} className='min-h-11 w-full'/></label>
+        </Panel>
       </div>
       {error && <p role='alert' className='tone-red rounded-lg px-4 py-3 text-sm'>{error}</p>}
-      <Button type='submit' className='min-h-11'><Save size={17}/>Simpan Pengaturan</Button>
+      <Button type='submit' disabled={saving} className='min-h-11'><Save size={17}/>Simpan Pengaturan</Button>
     </form>
   </>
 }
