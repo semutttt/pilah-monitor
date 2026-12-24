@@ -36,8 +36,6 @@ export type Telemetry = {
   uart: boolean
   wifi: boolean
   servo: boolean
-  led: boolean
-  buzzer: boolean
   automatic: boolean
   timestamp: number
 }
@@ -76,7 +74,7 @@ const openTelemetry = (organic = 68, inorganic = 42): Telemetry => ({
   angle: 90, detected: false,
   ultrasonicIntake: true, intakeDistance: 25, sensor: true,
   arduino: true, esp32: true, uart: true, wifi: true, servo: true,
-  led: true, buzzer: false, automatic: true, timestamp: Date.now(),
+  automatic: true, timestamp: Date.now(),
 })
 
 const timeZone = 'Asia/Jakarta'
@@ -215,7 +213,7 @@ function simulationResult(state: State, command: DeviceCommand): Partial<Persist
       telemetry = openTelemetry(telemetry.organic, telemetry.inorganic)
       break
     case 'empty':
-      telemetry = { ...telemetry, organic: 0, inorganic: 0, buzzer: false, detected: false }
+      telemetry = { ...telemetry, organic: 0, inorganic: 0, detected: false }
       break
     case 'update':
       telemetry = { ...telemetry, ...command.values }
@@ -229,7 +227,6 @@ function simulationResult(state: State, command: DeviceCommand): Partial<Persist
         telemetry[waste] = clamp(telemetry[waste] + 2)
         telemetry.angle = waste === 'organic' ? 145 : 35
       }
-      telemetry.buzzer = telemetry.organic >= 100 || telemetry.inorganic >= 100
       history = [{
         id: 'PLH-' + crypto.randomUUID().slice(0, 8).toUpperCase(), timestamp: now, waste,
         moisture: telemetry.sensor && telemetry.arduino ? telemetry.moisture : null, success, servo: telemetry.angle,
@@ -345,8 +342,6 @@ export function parseRealReading(raw: unknown, settings: Settings): {
     : typeof reading.servo_active === 'number'
       ? reading.servo_active === 1
       : false
-  const led = typeof reading.led === 'boolean' ? reading.led : false
-  const buzzer = typeof reading.buzzer === 'boolean' ? reading.buzzer : false
   const automatic = typeof reading.automatic === 'boolean' ? reading.automatic : true
 
   const reported: Partial<Record<keyof Telemetry, boolean>> = {
@@ -365,8 +360,6 @@ export function parseRealReading(raw: unknown, settings: Settings): {
     uart: typeof reading.uart === 'boolean' || arduino,
     wifi: true,
     servo: typeof reading.servo === 'boolean' || typeof reading.servo_active === 'number',
-    led: typeof reading.led === 'boolean',
-    buzzer: typeof reading.buzzer === 'boolean',
     automatic: typeof reading.automatic === 'boolean',
     timestamp: true,
   }
@@ -390,8 +383,6 @@ export function parseRealReading(raw: unknown, settings: Settings): {
       uart,
       wifi,
       servo,
-      led,
-      buzzer,
       automatic,
       timestamp,
     },

@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Activity, AudioLines, Cpu, Droplets, Gauge, Lightbulb, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
+import { type ReactNode } from 'react'
+import { Activity, Cpu, Droplets, Gauge, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -224,9 +224,7 @@ export function Simulation() {
         </Panel>
         <Panel title='Aktuator Virtual'>
           <RangeField label='Sudut servo' value={telemetry.angle} max={180} unit='°' onChange={(angle) => update({ angle })}/>
-          <div className='grid min-w-0 gap-2 sm:grid-cols-2'>
-            {([['servo', 'Servo operasional'], ['led', 'LED'], ['buzzer', 'Buzzer']] as const).map(([key, label]) => <ToggleField key={key} label={label} value={telemetry[key]} onChange={(value) => update({ [key]: value })}/>)}
-          </div>
+          <ToggleField label='Servo operasional' value={telemetry.servo} onChange={(servo) => update({ servo })}/>
         </Panel>
       </section>
     </>}
@@ -242,8 +240,6 @@ const devices: { name: string; description: string; icon: LucideIcon; key: keyof
   { name: 'Ultrasonik sampah masuk', icon: Radar, key: 'ultrasonicIntake', description: 'Mendeteksi sampah masuk secara real-time.' },
   { name: 'Servo MG996R', icon: Gauge, key: 'servo', description: 'Menggerakkan pengarah sampah ke wadah.' },
   { name: 'LCD 16×2 I2C', icon: Activity, key: 'arduino', description: 'Menampilkan pembacaan dan status perangkat.' },
-  { name: 'Buzzer', icon: AudioLines, key: 'buzzer', description: 'Memberi peringatan suara saat diperlukan.' },
-  { name: 'LED', icon: Lightbulb, key: 'led', description: 'Memberi indikator visual aktivitas sistem.' },
 ]
 
 export function Devices() {
@@ -259,8 +255,8 @@ export function Devices() {
           deviceConnected &&
           activeTelemetry &&
           !optional &&
-          (key === 'led' || key === 'buzzer' ? activeTelemetry.arduino : activeTelemetry[key]) &&
-          (simulated || realReported[key] || ((key === 'arduino' || key === 'led' || key === 'buzzer') && activeTelemetry.arduino)),
+          activeTelemetry[key] &&
+          (simulated || realReported[key] || key === 'arduino'),
         )
         const operational = attached && Boolean(activeTelemetry?.[key])
         return <Panel key={name} title={name} subtitle={description} action={<span className='tone-green grid size-10 shrink-0 place-items-center rounded-lg'><Icon size={18}/></span>}>
@@ -283,22 +279,12 @@ export function Devices() {
 
 export function Control() {
   const { settings, telemetry, command } = usePilah()
-  const [testing, setTesting] = useState(false)
   const available = settings.mode === 'simulation' || deviceService('real').read() !== null
   const manual = available && !telemetry.automatic && telemetry.arduino
   const servoControl = manual && telemetry.servo
   const update = (values: Partial<Telemetry>) => command({ type: 'update', values })
-  const testBuzzer = () => {
-    const previous = telemetry.buzzer
-    if (!update({ buzzer: true })) return
-    setTesting(true)
-    window.setTimeout(() => {
-      deviceService(settings.mode).send({ type: 'update', values: { buzzer: previous } })
-      setTesting(false)
-    }, 1200)
-  }
   return <>
-    <PageHeading title='Kontrol Perangkat' description='Atur mode operasi, servo, dan indikator PILAH-001.'/>
+    <PageHeading title='Kontrol Perangkat' description='Atur mode operasi dan servo PILAH-001.'/>
     <section className='grid min-w-0 gap-4 md:grid-cols-2'>
       <Panel title='Mode Operasi' subtitle='Pilih manual untuk mengubah posisi servo secara langsung.' action={<Status good={available} positive='Simulasi aktif' negative='Koneksi diperlukan'/>}>
         <div className='flex flex-wrap gap-2' role='group' aria-label='Mode operasi'>
@@ -309,10 +295,6 @@ export function Control() {
       <Panel title='Servo MG996R'>
         <RangeField label='Sudut servo' value={available ? telemetry.angle : 0} max={180} unit='°' disabled={!servoControl} onChange={(angle) => update({ angle })}/>
         <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!servoControl} onClick={() => update({ angle: 145 })}>Buka Servo</Button><Button variant='outline' className='min-h-11' disabled={!servoControl} onClick={() => update({ angle: 90 })}>Tutup Servo</Button></div>
-      </Panel>
-      <Panel title='Indikator'>
-        <ToggleField label='LED' value={available && telemetry.led} disabled={!available || !telemetry.arduino} onChange={(led) => update({ led })}/>
-        <Button variant='outline' className='min-h-11 self-start' disabled={!available || !telemetry.arduino || testing} onClick={testBuzzer}><AudioLines size={16}/>{testing ? 'Pengujian berjalan' : 'Uji Buzzer'}</Button>
       </Panel>
       <Panel title='Reset Sistem' subtitle='Mulai ulang koneksi dan aktuator dengan mempertahankan riwayat pemilahan.'>
         <ConfirmAction title='Mulai ulang perangkat?' description='Aktuator dan status koneksi akan kembali ke pengaturan awal.' onConfirm={() => { if (command({ type: 'restart' })) toast.success('Perangkat virtual dimulai ulang') }}>
