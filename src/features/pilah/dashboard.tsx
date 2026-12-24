@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { Activity, Box, CircleCheck, CircuitBoard, Cpu, Leaf, Package, Radio, Recycle, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ActivityChart, Capacity, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Status, WasteBadge } from './shared'
-import { activeHistory, connections, defaultRange, filterHistory, formatTime, number, summarize, usePilah, wasteNames, type Range } from './service'
+import { connections, defaultRange, filterHistory, formatTime, number, summarize, usePilah, wasteNames, type Range } from './service'
 
 export function BinIllustration() {
   return <div aria-hidden='true' className='hero-art'>
@@ -23,16 +23,15 @@ export function BinIllustration() {
 
 export function Dashboard() {
   const [range, setRange] = useState<Range>(defaultRange)
-  const { telemetry, realTelemetry, realOnline, realReported, settings, notices, running } = usePilah()
-  const history = usePilah(activeHistory)
+  const { telemetry, realTelemetry, realOnline, realReported, settings, history, notices, running } = usePilah()
   const simulated = settings.mode === 'simulation'
   const activeTelemetry = simulated ? telemetry : realTelemetry
-  const records = filterHistory(history, range)
+  const records = simulated ? filterHistory(history, range) : []
   const { success, organic, inorganic } = summarize(records)
   const connected = simulated
     ? telemetry.sensor && telemetry.servo && connections.every(([key]) => telemetry[key])
     : Boolean(realOnline && activeTelemetry && connections.every(([key]) => activeTelemetry[key]))
-  const recent = history.slice(0, 4)
+  const recent = simulated ? history.slice(0, 4) : []
   const displayNotices = simulated ? notices.slice(0, 3) : []
   const labels = [Cpu, CircuitBoard, Radio, Wifi]
 
