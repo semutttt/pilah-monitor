@@ -1,5 +1,9 @@
-import { cert, getApps, initializeApp } from 'firebase-admin/app'
-import { getDatabase } from 'firebase-admin/database'
+import { deviceRef } from './_firebase.js'
+
+/** Sama dengan JARAK_DETEKSI_CM pada kode Arduino Nano: jarak 1-15 cm berarti Nano memilah sampah. */
+const JARAK_DETEKSI_CM = 15
+/** Batas jumlah pemilahan dalam satu respons. */
+const MAX_SORTS = 10000
 
 const isFiniteNumber = (val) => typeof val === 'number' && Number.isFinite(val)
 
@@ -53,24 +57,36 @@ export default {
       if (isFiniteNumber(masukCm)) {
         reading.ultrasonicIntake = masukCm >= 0
         if (reading.detected === undefined) {
-          reading.detected = masukCm > 0 && masukCm <= 15
+          reading.detected = masukCm > 0 && masukCm <= JARAK_DETEKSI_CM
         }
       }
     }
 
     try {
-      const app = getApps()[0] ?? initializeApp({
-        credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)),
-        databaseURL: process.env.FIREBASE_DATABASE_URL,
-      })
-      const latest = getDatabase(app).ref('devices/PILAH-001/latest')
+      const device = deviceRef()
 
       if (request.method === 'GET') {
-        const snapshot = await latest.get()
-        return reply({ reading: snapshot.val() })
+        // ?since=<timestamp> menyertakan pemilahan sejak waktu itu; since=0 berarti seluruh riwayat
+        const since = new URL(request.url, 'http://localhost').searchParams.get('since')
+        if (since !== null && !/^\d{1,13}$/.test(since)) return reply({ error: 'since tidak valid' }, 400)
+        const [latest, sorts] = await Promise.all([
+          device.child('latest').get(),
+          since === null ? null : device.child('sorts').orderByKey().startAt(since.padStart(13, '0')).limitToLast(MAX_SORTS).get(),
+        ])
+        return reply({ reading: latest.val(), ...(sorts && { sorts: Object.values(sorts.val() ?? {}) }) })
       }
 
-      await latest.set(reading)
+      // Nano selalu memilah saat sampah berjarak 1-15 cm, jadi bacaan seperti itu dicatat sebagai satu pemilahan
+      const masuk = reading.masuk ?? reading.s3
+      const update = { latest: reading }
+      if (masuk > 0 && masuk <= JARAK_DETEKSI_CM) {
+        const sort = { timestamp: reading.timestamp, moisture: reading.moisture }
+        for (const [key, value] of [['kategori', reading.kategori], ['organik', reading.organik ?? reading.s1], ['anorganik', reading.anorganik ?? reading.s2]]) {
+          if (value !== undefined) sort[key] = value
+        }
+        update[`sorts/${reading.timestamp}`] = sort
+      }
+      await device.update(update)
       return reply({ reading })
     } catch (error) {
       console.error('Firebase error:', error)
