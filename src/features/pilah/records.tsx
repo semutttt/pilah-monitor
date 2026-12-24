@@ -83,6 +83,10 @@ export function Analytics() {
   const previous = Number.isFinite(duration) ? history.filter((row) => row.timestamp >= bounds.first - duration && row.timestamp < bounds.first && row.success).length : 0
   const average = (sum: number, samples = records.length) => samples ? number(sum / samples) + '%' : '—'
   const difference = previous ? (totals.success - previous) / previous * 100 : null
+  const change = difference === null ? 'Belum ada' : number(Math.abs(difference)) === '0' ? 'Tetap' : (difference > 0 ? 'Naik ' : 'Turun ') + number(Math.abs(difference)) + '%'
+  const before = range.period === 'day' ? 'kemarin' : `${number(duration / 864e5)} hari sebelumnya`
+  const changeNote = !(Number.isFinite(duration) && duration > 0) ? 'Isi tanggal awal dan akhir untuk membandingkan'
+    : difference === null ? `Tidak ada data ${before} untuk dibandingkan` : `Dibanding ${before}`
   return <>
     <PageHeading title='Statistik dan Analitik' description='Evaluasi tren pemilahan, komposisi, dan ketersediaan perangkat.'/>
     <div className='print-hide flex min-w-0 flex-wrap items-end justify-between gap-2'>
@@ -91,7 +95,7 @@ export function Analytics() {
     </div>
     <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Ringkasan analitik'>
       <Metric title='Berhasil Dipilah' value={number(totals.success)} note='Total hasil pada periode aktif' icon={Archive}/>
-      <Metric title='Tren Aktivitas' value={difference === null ? '—' : (difference > 0 ? '+' : '') + number(difference) + '%'} note='Dibanding periode sebelumnya' icon={Activity} tone='lime'/>
+      <Metric title='Perubahan Jumlah Pemilahan' value={change} note={changeNote} icon={Activity} tone='lime'/>
       <Metric title='Rata-rata Wadah Organik' value={average(totals.organicLevel, totals.organicSamples)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='amber'/>
       <Metric title='Rata-rata Wadah Anorganik' value={average(totals.inorganicLevel, totals.inorganicSamples)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='blue'/>
     </section>
