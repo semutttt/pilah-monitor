@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTheme } from '@/context/theme-provider'
+import { useFestive, type FestiveChoice } from './festive'
 import { PageHeading, Panel, Select } from './shared'
 import { activeHistory, usePilah, type Mode, type ResetResult, type Settings, type ShareResult } from './service'
 
@@ -93,6 +94,7 @@ function SettingsForm() {
   const [password, setPassword] = useState('')
   const [saving, setSaving] = useState(false)
   const { theme, setTheme } = useTheme()
+  const { choice: festive, setChoice: setFestive } = useFestive()
   const [profile, setProfile] = useState({ appName: settings.appName, operator: settings.operator, mode: settings.mode })
   const [draft, setDraft] = useState(() => Object.fromEntries(numericKeys.map((key) => [key, String(settings[key])])) as Record<NumericKey, string>)
   const [error, setError] = useState('')
@@ -148,6 +150,9 @@ function SettingsForm() {
           </label>
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Tema antarmuka</span>
             <Select label='Tema antarmuka' value={theme} onChange={(value) => setTheme(value as typeof theme)}><option value='system'>Ikuti sistem</option><option value='light'>Terang</option><option value='dark'>Gelap</option></Select>
+          </label>
+          <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Efek Natal</span>
+            <Select label='Efek Natal' value={festive} onChange={(value) => setFestive(value as FestiveChoice)}><option value='auto'>Otomatis (1 Desember–6 Januari)</option><option value='on'>Selalu nyala</option><option value='off'>Mati</option></Select>
           </label>
         </Panel>
         <Panel title='Profil Aplikasi'>

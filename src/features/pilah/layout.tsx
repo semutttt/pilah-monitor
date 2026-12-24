@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/context/theme-provider'
+import { festiveActive, useFestive } from './festive'
+import { FestiveLights, SantaHat, Snowfall } from './festive-effects'
 import { usePilah } from './service'
 
 const groups = [
@@ -33,7 +35,7 @@ const groups = [
   ] },
 ] as const
 
-function Workspace() {
+function Workspace({ festive }: { festive: boolean }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname.replace(/\/$/, '') || '/' })
   const current = groups.flatMap(({ pages }) => [...pages]).find(({ to }) => to === pathname)
   const { setOpenMobile, toggleSidebar, isMobile } = useSidebar()
@@ -64,12 +66,13 @@ function Workspace() {
   }, [running, settings.mode, speed])
 
   return <>
+    {festive && <Snowfall dark={resolvedTheme === 'dark'}/>}
     <a href='#pilah-main' className='sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:p-3'>Ke konten utama</a>
     <Sidebar collapsible='icon' className='!border-sidebar-border'>
       <SidebarHeader className='h-[72px] shrink-0 justify-center border-b border-sidebar-border px-5 group-data-[collapsible=icon]:px-2'>
         <div className='flex items-center gap-3'>
           <Link to='/' aria-label='Dashboard Pilah Monitor' onClick={() => setOpenMobile(false)} className='flex min-w-0 flex-1 items-center gap-3 rounded-lg'>
-            <span className='flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[#b1edac] text-[#153c29]'><Recycle size={23} strokeWidth={2.25}/></span>
+            <span className='relative flex size-10 shrink-0 items-center justify-center rounded-[11px] bg-[#b1edac] text-[#153c29]'><Recycle size={23} strokeWidth={2.25}/>{festive && <SantaHat/>}</span>
             <span className='min-w-0 group-data-[collapsible=icon]:hidden'>
               <strong className='block truncate font-manrope text-[17px] font-extrabold tracking-tight text-[#f5fff6]'>{settings.appName}</strong>
               <span className='block truncate text-xs text-[#a9c5b5]'>Sistem Monitoring IoT</span>
@@ -126,6 +129,7 @@ function Workspace() {
           </Button>
           <Link to='/pengaturan' aria-label='Pengaturan profil' className='grid size-10 place-items-center rounded-full bg-[#dcece0] text-xs font-bold text-[#27513a] sm:ml-1'>{operator}</Link>
         </div>
+        {festive && <FestiveLights/>}
       </header>
       <main id='pilah-main' tabIndex={-1} className='mx-auto w-full max-w-[1640px] min-w-0 space-y-5 px-4 py-5 outline-none sm:space-y-6 sm:px-6 md:py-6 lg:px-7'>
         {storageError && <p role='alert' className='rounded-xl border border-amber-400 bg-card p-3 text-sm'>Penyimpanan lokal tidak tersedia. Perubahan berlaku selama sesi ini.</p>}
@@ -150,6 +154,7 @@ function Workspace() {
 }
 
 export function PilahLayout() {
-  return <SidebarProvider className='pilah-shell min-w-0' style={{ '--sidebar-width': '245px', '--sidebar-width-icon': '58px' } as CSSProperties}><Workspace/></SidebarProvider>
+  const festive = festiveActive(useFestive((state) => state.choice))
+  return <SidebarProvider className={`pilah-shell min-w-0${festive ? ' festive' : ''}`} style={{ '--sidebar-width': '245px', '--sidebar-width-icon': '58px' } as CSSProperties}><Workspace festive={festive}/></SidebarProvider>
 }
 
