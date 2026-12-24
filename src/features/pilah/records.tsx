@@ -4,36 +4,30 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ActivityChart, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Select, Status, WasteBadge } from './shared'
-import { chartSeries, defaultRange, exportCsv, filterHistory, formatDate, formatTime, number, rangeBounds, summarize, usePilah, wasteNames, type Range, type SortingRecord } from './service'
-
-function recordRows(history: SortingRecord[]) {
-  return [
-    ['ID transaksi', 'Tanggal', 'Waktu WIB', 'Jenis', 'Kelembapan (%)', 'Klasifikasi', 'Status', 'Servo (derajat)'],
-    ...history.map((row) => [row.id, formatDate(row.timestamp), formatTime(row.timestamp), wasteNames[row.waste], row.moisture, row.waste === 'organic' ? 'Basah' : row.waste === 'inorganic' ? 'Kering' : 'Tidak valid', row.success ? 'Berhasil' : 'Gagal', row.servo]),
-  ]
-}
+import { exportHistory, exportReport } from './report'
+import { activeHistory, defaultRange, filterHistory, formatDate, formatTime, number, rangeBounds, summarize, usePilah, wasteNames, type Range } from './service'
 
 export function HistoryPage() {
-  const { history, settings } = usePilah()
+  const settings = usePilah((state) => state.settings)
+  const history = usePilah(activeHistory)
   const [query, setQuery] = useState('')
   const [waste, setWaste] = useState('all')
   const [range, setRange] = useState<Range>({ ...defaultRange, period: 'custom' })
   const [page, setPage] = useState(1)
   const rows = useMemo(() => {
-    if (settings.mode === 'real') return []
     const text = query.trim().toLocaleLowerCase('id-ID')
     return filterHistory(history, range).filter((row) => (
       (waste === 'all' || waste === row.waste)
       && (!text || [row.id, wasteNames[row.waste], formatDate(row.timestamp), row.success ? 'berhasil' : 'gagal'].some((value) => value.toLocaleLowerCase('id-ID').includes(text)))
     ))
-  }, [history, query, settings.mode, range, waste])
+  }, [history, query, range, waste])
   const pageSize = 10
   const pages = Math.max(1, Math.ceil(rows.length / pageSize))
   const current = Math.min(page, pages)
   const from = (current - 1) * pageSize
   return <>
     <PageHeading title='Riwayat Pemilahan' description='Telusuri transaksi pemilahan berdasarkan tanggal, kategori, atau ID.'>
-      <Button variant='outline' className='min-h-11' disabled={!rows.length} onClick={() => exportCsv('pilah-riwayat.csv', recordRows(rows))}><Download size={16}/>Ekspor CSV</Button>
+      <Button variant='outline' className='min-h-11' disabled={!rows.length} onClick={() => exportHistory(rows, range, settings.mode)}><Download size={16}/>Ekspor Excel</Button>
     </PageHeading>
     <Panel title='Transaksi Pemilahan' subtitle={`${number(rows.length)} transaksi sesuai filter.`}>
       <div className='flex min-w-0 flex-wrap items-end gap-2'>
@@ -73,41 +67,33 @@ export function HistoryPage() {
             <Button size='icon' variant='outline' className='size-11' aria-label='Halaman berikutnya' disabled={current >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={17}/></Button>
           </div>
         </div>
-      </> : <Empty text='Tidak ada transaksi yang cocok dengan filter.'/>}
+      </> : <Empty text={settings.mode === 'real' && !history.length ? 'Belum ada pemilahan dari alat. Biarkan dashboard terbuka agar pemilahan tercatat.' : 'Tidak ada transaksi yang cocok dengan filter.'}/>}
     </Panel>
   </>
 }
 
 export function Analytics() {
-  const { history, settings } = usePilah()
+  const mode = usePilah((state) => state.settings.mode)
+  const history = usePilah(activeHistory)
   const [range, setRange] = useState(defaultRange)
-  const records = settings.mode === 'simulation' ? filterHistory(history, range) : []
+  const records = filterHistory(history, range)
   const totals = summarize(records)
   const bounds = rangeBounds(range)
   const duration = bounds.last - bounds.first
-  const previous = (Number.isFinite(duration) && settings.mode === 'simulation') ? history.filter((row) => row.timestamp >= bounds.first - duration && row.timestamp < bounds.first && row.success).length : 0
-  const average = (sum: number) => records.length ? number(sum / records.length) + '%' : '—'
+  const previous = Number.isFinite(duration) ? history.filter((row) => row.timestamp >= bounds.first - duration && row.timestamp < bounds.first && row.success).length : 0
+  const average = (sum: number, samples = records.length) => samples ? number(sum / samples) + '%' : '—'
   const difference = previous ? (totals.success - previous) / previous * 100 : null
-  const exportReport = () => exportCsv('pilah-laporan.csv', [
-    ['Periode', 'Rentang mulai', 'Rentang akhir', 'Berhasil', 'Organik', 'Anorganik', 'Rata-rata kapasitas organik', 'Rata-rata kapasitas anorganik', 'Koneksi aktif'],
-    [range.period, Number.isFinite(bounds.first) ? formatDate(bounds.first) : '', Number.isFinite(bounds.last) ? formatDate(bounds.last - 1) : '', totals.success, totals.organic, totals.inorganic, average(totals.organicLevel), average(totals.inorganicLevel), average(totals.availability)],
-    [],
-    ['Interval', 'Organik', 'Anorganik', 'Koneksi aktif (%)'],
-    ...chartSeries(records, range).map((row) => [row.label, row.organic, row.inorganic, row.performance]),
-    [],
-    ...recordRows(records),
-  ])
   return <>
     <PageHeading title='Statistik dan Analitik' description='Evaluasi tren pemilahan, komposisi, dan ketersediaan perangkat.'/>
     <div className='print-hide flex min-w-0 flex-wrap items-end justify-between gap-2'>
       <PeriodFilter range={range} update={setRange}/>
-      <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={exportReport}><Download size={16}/>Unduh CSV</Button><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => window.print()}><Printer size={16}/>Cetak / PDF</Button></div>
+      <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => exportReport(records, range, mode)}><Download size={16}/>Unduh Excel</Button><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => window.print()}><Printer size={16}/>Cetak / PDF</Button></div>
     </div>
     <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Ringkasan analitik'>
       <Metric title='Berhasil Dipilah' value={number(totals.success)} note='Total hasil pada periode aktif' icon={Archive}/>
       <Metric title='Tren Aktivitas' value={difference === null ? '—' : (difference > 0 ? '+' : '') + number(difference) + '%'} note='Dibanding periode sebelumnya' icon={Activity} tone='lime'/>
-      <Metric title='Rata-rata Wadah Organik' value={average(totals.organicLevel)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='amber'/>
-      <Metric title='Rata-rata Wadah Anorganik' value={average(totals.inorganicLevel)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='blue'/>
+      <Metric title='Rata-rata Wadah Organik' value={average(totals.organicLevel, totals.organicSamples)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='amber'/>
+      <Metric title='Rata-rata Wadah Anorganik' value={average(totals.inorganicLevel, totals.inorganicSamples)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='blue'/>
     </section>
     <section className='pilah-columns'>
       <Panel title='Tren Pemilahan' subtitle='Jumlah pemilahan berhasil menurut periode yang dipilih.'><ActivityChart history={records} range={range}/></Panel>
