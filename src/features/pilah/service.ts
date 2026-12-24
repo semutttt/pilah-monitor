@@ -169,7 +169,9 @@ export function classify(telemetry: Telemetry, settings: Settings): Waste {
   return calibrated >= settings.threshold ? 'organic' : 'inorganic'
 }
 
-export type ShareResult = 'shared' | 'wrong-password' | 'not-configured' | 'failed'
+type AdminFailure = 'wrong-password' | 'not-configured' | 'failed'
+export type ShareResult = 'shared' | AdminFailure
+export type ResetResult = 'reset' | AdminFailure
 type State = {
   settings: Settings
   telemetry: Telemetry
@@ -180,6 +182,8 @@ type State = {
   /** Pemilahan dari Firebase beserta catatan lama yang hanya ada di peramban ini. */
   realHistory: SortingRecord[]
   deviceSorts: DeviceSort[]
+  /** Waktu reset riwayat alat terakhir. Catatan sampai waktu ini dibuang. */
+  resetAt: number
   /** Waktu pengaturan bersama yang terakhir diterapkan di peramban ini. */
   settingsVersion: number
   notices: Notice[]
@@ -195,6 +199,8 @@ type State = {
   saveSettings: (settings: Settings) => void
   updateNotices: (update: (previous: Notice[]) => Notice[]) => void
   reset: () => void
+  /** Menghapus riwayat alat di Firebase, sehingga ikut kosong di semua peramban. */
+  resetDevice: (password: string) => Promise<ResetResult>
 }
 type Persistent = Pick<State, 'settings' | 'settingsVersion' | 'telemetry' | 'history' | 'notices' | 'speed'>
 function persist(update: Partial<Persistent>) {
@@ -263,6 +269,7 @@ const simulationAdapter: DeviceAdapter = {
 
 export const TELEMETRY_API_URL = 'https://pilah-monitor.vercel.app/api/telemetry'
 export const SETTINGS_API_URL = 'https://pilah-monitor.vercel.app/api/settings'
+export const RESET_API_URL = 'https://pilah-monitor.vercel.app/api/reset'
 export const DEVICE_TIMEOUT_MS = 15000
 
 function readBoolean(obj: Record<string, unknown>, keys: string[]): boolean | undefined {
@@ -417,6 +424,16 @@ function deviceHistory(sorts: DeviceSort[], settings: Settings): SortingRecord[]
   return [...unique.values()].sort((a, b) => b.timestamp - a.timestamp)
 }
 
+/** Membuang catatan alat sampai waktu reset, termasuk catatan lama yang hanya ada di peramban ini. */
+function applyReset(state: State, resetAt: number): Partial<State> {
+  if (resetAt <= state.resetAt) return {}
+  const legacy = load<SortingRecord[]>('realHistory', [])
+  const kept = legacy.filter(({ timestamp }) => timestamp > resetAt)
+  const saved = kept.length === legacy.length || save('realHistory', kept)
+  const deviceSorts = state.deviceSorts.filter(({ timestamp }) => timestamp > resetAt)
+  return { resetAt, deviceSorts, realHistory: deviceHistory(deviceSorts, state.settings), ...(!saved && { storageError: true }) }
+}
+
 const realDeviceAdapter: DeviceAdapter = {
   read: () => {
     const state = usePilah.getState()
@@ -441,6 +458,7 @@ export const usePilah = create<State>((set, get) => ({
   history: load<SortingRecord[] | null>('history', null) ?? demoHistory(),
   realHistory: deviceHistory([], startingSettings),
   deviceSorts: [],
+  resetAt: 0,
   notices: load('notices', noticesSeed),
   speed: load('speed', 2500),
   running: false,
@@ -463,8 +481,9 @@ export const usePilah = create<State>((set, get) => ({
         realOnline: parsed.online,
         realReported: parsed.reported,
       })
+      set((state) => applyReset(state, data?.resetAt ?? 0))
       const known = new Set(get().deviceSorts.map(({ timestamp }) => timestamp))
-      const added = ((data?.sorts ?? []) as DeviceSort[]).filter(({ timestamp }) => !known.has(timestamp))
+      const added = ((data?.sorts ?? []) as DeviceSort[]).filter(({ timestamp }) => timestamp > get().resetAt && !known.has(timestamp))
       if (added.length) {
         const deviceSorts = [...get().deviceSorts, ...added]
         set({ deviceSorts, realHistory: deviceHistory(deviceSorts, get().settings) })
@@ -519,6 +538,22 @@ export const usePilah = create<State>((set, get) => ({
     if (get().settings.mode !== 'simulation') return
     const update = { telemetry: openTelemetry(0, 0), history: [], notices: [], speed: 2500 }
     set({ ...update, running: false, storageError: !persist(update) })
+  },
+  resetDevice: async (password) => {
+    try {
+      const response = await fetch(RESET_API_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${encodeURIComponent(password)}` },
+      })
+      if (response.status === 401) return 'wrong-password'
+      if (response.status === 503) return 'not-configured'
+      if (!response.ok) return 'failed'
+      const { resetAt } = await response.json() as { resetAt: number }
+      set((state) => applyReset(state, resetAt))
+      return 'reset'
+    } catch {
+      return 'failed'
+    }
   },
 }))
 

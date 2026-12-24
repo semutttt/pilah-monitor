@@ -58,6 +58,35 @@ describe('pencatatan perangkat fisik', () => {
     expect(usePilah.getState().realHistory[1]).toEqual(old)
   })
 
+  it('mengosongkan riwayat, termasuk catatan lama, saat perangkat lain melakukan reset', async () => {
+    const old = { id: 'ALT-LAMA', timestamp: Date.now() - 864e5, waste: 'inorganic', moisture: 20, success: true, servo: 135, organic: 0, inorganic: 80, available: 100 }
+    localStorage.setItem('pilah-v1-realHistory', JSON.stringify([old]))
+    const before = sort(80)
+    await sync([before])
+    expect(usePilah.getState().realHistory).toHaveLength(2)
+    const resetAt = before.timestamp + 1
+    respond({ reading: null, sorts: [], resetAt })
+    await usePilah.getState().syncRealTelemetry()
+    expect(usePilah.getState().realHistory).toEqual([])
+    expect(localStorage.getItem('pilah-v1-realHistory')).toBe('[]')
+    // Respons lama yang datang terlambat tidak memunculkan data kembali; pemilahan baru tetap masuk
+    const after = sort(20, { timestamp: resetAt + 1 })
+    respond({ reading: null, sorts: [before, after], resetAt })
+    await usePilah.getState().syncRealTelemetry()
+    expect(usePilah.getState().realHistory.map(({ timestamp }) => timestamp)).toEqual([after.timestamp])
+  })
+
+  it('hanya mengosongkan riwayat jika server menerima reset', async () => {
+    await sync([sort(80)])
+    const reset = () => usePilah.getState().resetDevice('rahasia')
+    respond({}, 401); expect(await reset()).toBe('wrong-password')
+    respond({}, 503); expect(await reset()).toBe('not-configured')
+    respond({}, 500); expect(await reset()).toBe('failed')
+    expect(usePilah.getState().realHistory).toHaveLength(1)
+    respond({ resetAt: Date.now() }); expect(await reset()).toBe('reset')
+    expect(usePilah.getState().realHistory).toEqual([])
+  })
+
   it('membaca format bacaan API dan mengutamakan jarak daripada detected', async () => {
     await sync([], { ...live, timestamp: Date.now() - 5000 })
     expect(usePilah.getState().realTelemetry).toMatchObject({ organic: 43, inorganic: 0, intakeDistance: 388, detected: false })

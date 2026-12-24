@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Activity, Cpu, Droplets, Radio, Recycle, Save, Settings2, type LucideIcon } from 'lucide-react'
+import { Activity, Cpu, Droplets, Radio, Recycle, RotateCcw, Save, Settings2, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTheme } from '@/context/theme-provider'
 import { PageHeading, Panel, Select } from './shared'
-import { usePilah, type Mode, type Settings, type ShareResult } from './service'
+import { activeHistory, usePilah, type Mode, type ResetResult, type Settings, type ShareResult } from './service'
 
 function Numeric({ label, value, min, max, onChange }: { label: string; value: string; min: number; max: number; onChange: (value: string) => void }) {
   return <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>{label}</span>
@@ -22,10 +23,69 @@ const shareMessages: Record<Exclude<ShareResult, 'shared'>, string> = {
   failed: 'Server tidak dapat dihubungi. Pengaturan hanya tersimpan di perangkat ini.',
 }
 
+const resetMessages: Record<Exclude<ResetResult, 'reset'>, string> = {
+  'wrong-password': 'Kata sandi admin salah. Tidak ada data yang dihapus.',
+  'not-configured': 'PILAH_ADMIN_PASSWORD belum diatur di Vercel. Tidak ada data yang dihapus.',
+  failed: 'Reset belum dapat dipastikan karena server tidak merespons. Periksa Riwayat Pemilahan, lalu coba lagi.',
+}
+
+function ResetPanel() {
+  const real = usePilah((state) => state.settings.mode === 'real')
+  const total = usePilah((state) => activeHistory(state).length)
+  const { reset, resetDevice } = usePilah.getState()
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const toggle = (next: boolean) => {
+    if (busy) return
+    setOpen(next)
+    setPassword('')
+    setError('')
+  }
+  const confirm = async () => {
+    if (!real) {
+      reset()
+      toggle(false)
+      toast.success('Data simulasi direset')
+      return
+    }
+    setBusy(true)
+    setError('')
+    const result = await resetDevice(password)
+    setBusy(false)
+    if (result !== 'reset') {
+      setError(resetMessages[result])
+      return
+    }
+    setOpen(false)
+    setPassword('')
+    toast.success('Data pemilahan direset di semua perangkat')
+  }
+  return <Panel title='Reset Data' subtitle={real
+    ? 'Menghapus seluruh riwayat pemilahan alat. Dashboard di semua perangkat ikut kosong.'
+    : 'Menghapus riwayat dan notifikasi simulasi di perangkat ini, serta mengosongkan kedua wadah.'}>
+    <p className='text-sm leading-relaxed text-muted-foreground'>Data yang dihapus tidak dapat dikembalikan. <Link to='/riwayat' className='font-semibold underline underline-offset-4'>Unduh Excel di Riwayat Pemilahan</Link> dulu jika masih diperlukan. Pengaturan tidak berubah.</p>
+    <Button type='button' variant='destructive' className='min-h-11 w-fit' onClick={() => toggle(true)}><RotateCcw size={17}/>Reset Data</Button>
+    <ConfirmDialog
+      open={open} onOpenChange={toggle} destructive isLoading={busy} disabled={real && !password}
+      title={real ? 'Hapus semua data pemilahan?' : 'Reset data simulasi?'}
+      desc={`${total.toLocaleString('id-ID')} catatan pemilahan ${real ? 'akan dihapus permanen di semua perangkat' : 'simulasi akan dihapus dari perangkat ini'}.`}
+      cancelBtnText='Batal' confirmText={busy ? 'Menghapus…' : 'Hapus Data'}
+      {...(real ? { form: 'reset-data' } : { handleConfirm: () => void confirm() })}
+    >
+      {real && <form id='reset-data' className='space-y-3' onSubmit={(event) => { event.preventDefault(); void confirm() }}>
+        <label className='block space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin</span><Input required autoFocus type='password' autoComplete='current-password' value={password} onChange={(event) => setPassword(event.target.value)} className='min-h-11 w-full'/></label>
+        {error && <p role='alert' className='tone-red rounded-lg px-4 py-3 text-sm'>{error}</p>}
+      </form>}
+    </ConfirmDialog>
+  </Panel>
+}
+
 export function SettingsPage() {
   // Isian dimuat ulang ketika pengaturan bersama dari perangkat lain diterapkan
   const version = usePilah((state) => state.settingsVersion)
-  return <SettingsForm key={version}/>
+  return <><SettingsForm key={version}/><ResetPanel/></>
 }
 
 function SettingsForm() {
