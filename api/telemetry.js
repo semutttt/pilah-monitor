@@ -43,7 +43,7 @@ export default {
       if (typeof body.device_id === 'string') reading.device_id = body.device_id
 
       // Field boolean opsional (jika suatu saat dikirim)
-      const boolKeys = ['detected', 'ultrasonicIntake', 'sensor', 'arduino', 'esp32', 'uart', 'wifi', 'servo', 'led', 'buzzer', 'automatic']
+      const boolKeys = ['detected', 'ultrasonicIntake', 'sensor', 'arduino', 'esp32', 'uart', 'wifi', 'servo', 'automatic']
       for (const key of boolKeys) {
         if (typeof body[key] === 'boolean') reading[key] = body[key]
       }
