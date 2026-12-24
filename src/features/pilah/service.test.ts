@@ -123,6 +123,18 @@ describe('pencatatan perangkat fisik', () => {
     expect(usePilah.getState().settingsVersion).toBe(200)
   })
 
+  it('mengirim perintah ke alat dan mengabaikan keadaan yang lebih lama', async () => {
+    const send = () => usePilah.getState().controlDevice({ type: 'servo', angle: 120 }, 'rahasia é')
+    respond({}, 401); expect(await send()).toBe('wrong-password')
+    respond({}, 503); expect(await send()).toBe('not-configured')
+    const control = { automatic: false, angle: 120, updatedAt: 500, restartAt: 0 }
+    const mock = respond({ control }); expect(await send()).toBe('sent')
+    expect(mock.mock.calls[0][1]).toMatchObject({ body: '{"type":"servo","angle":120}', headers: { Authorization: 'Bearer rahasia%20%C3%A9' } })
+    respond({ reading: null, sorts: [], control: { ...control, automatic: true, angle: 90, updatedAt: 400 } })
+    await usePilah.getState().syncRealTelemetry()
+    expect(usePilah.getState().deviceControl).toEqual(control)
+  })
+
   it('mengekspor Excel dari data alat, termasuk saat kapasitas tidak dilaporkan', async () => {
     await sync([sort(80), sort(20)])
     const rows = filterHistory(activeHistory(usePilah.getState()), range)

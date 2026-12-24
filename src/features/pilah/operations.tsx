@@ -1,14 +1,15 @@
-import { type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, Cpu, Droplets, Gauge, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Capacity, Empty, Metric, PageHeading, Panel, Select, Status, WasteBadge } from './shared'
-import { INTAKE_DETECT_THRESHOLD_CM, clamp, classify, connections, deviceService, formatDate, formatTime, number, usePilah, type Telemetry } from './service'
+import { DEVICE_SERVO, INTAKE_DETECT_THRESHOLD_CM, clamp, classify, connections, formatDate, formatTime, number, usePilah, type ControlCommand, type Telemetry } from './service'
 
 export function RangeField({ label, value, min = 0, max = 100, unit = '%', disabled, onChange }: { label: string; value: number; min?: number; max?: number; unit?: string; disabled?: boolean; onChange: (value: number) => void }) {
   return <label className='block min-w-0 rounded-xl border border-border px-3.5 pt-3 pb-1'>
@@ -278,30 +279,109 @@ export function Devices() {
 }
 
 export function Control() {
-  const { settings, telemetry, command } = usePilah()
-  const available = settings.mode === 'simulation' || deviceService('real').read() !== null
-  const manual = available && !telemetry.automatic && telemetry.arduino
-  const servoControl = manual && telemetry.servo
-  const update = (values: Partial<Telemetry>) => command({ type: 'update', values })
+  const mode = usePilah((state) => state.settings.mode)
   return <>
     <PageHeading title='Kontrol Perangkat' description='Atur mode operasi dan servo PILAH-001.'/>
-    <section className='grid min-w-0 gap-4 md:grid-cols-2'>
-      <Panel title='Mode Operasi' subtitle='Pilih manual untuk mengubah posisi servo secara langsung.' action={<Status good={available} positive='Simulasi aktif' negative='Koneksi diperlukan'/>}>
-        <div className='flex flex-wrap gap-2' role='group' aria-label='Mode operasi'>
-          <Button aria-pressed={available && telemetry.automatic} disabled={!available} variant={telemetry.automatic ? 'default' : 'outline'} onClick={() => update({ automatic: true })} className='min-h-11'>Otomatis</Button>
-          <Button aria-pressed={available && !telemetry.automatic} disabled={!available} variant={!telemetry.automatic ? 'default' : 'outline'} onClick={() => update({ automatic: false })} className='min-h-11'>Manual</Button>
-        </div>
-      </Panel>
-      <Panel title='Servo MG996R'>
-        <RangeField label='Sudut servo' value={available ? telemetry.angle : 0} max={180} unit='°' disabled={!servoControl} onChange={(angle) => update({ angle })}/>
-        <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!servoControl} onClick={() => update({ angle: 145 })}>Buka Servo</Button><Button variant='outline' className='min-h-11' disabled={!servoControl} onClick={() => update({ angle: 90 })}>Tutup Servo</Button></div>
-      </Panel>
-      <Panel title='Reset Sistem' subtitle='Mulai ulang koneksi dan aktuator dengan mempertahankan riwayat pemilahan.'>
-        <ConfirmAction title='Mulai ulang perangkat?' description='Aktuator dan status koneksi akan kembali ke pengaturan awal.' onConfirm={() => { if (command({ type: 'restart' })) toast.success('Perangkat virtual dimulai ulang') }}>
-          <Button variant='outline' className='min-h-11 self-start' disabled={!available}><RotateCcw size={16}/>Reset Sistem</Button>
-        </ConfirmAction>
-      </Panel>
-    </section>
+    {mode === 'simulation' ? <SimulatedControl/> : <DeviceControl/>}
   </>
 }
 
+function SimulatedControl() {
+  const { telemetry, command } = usePilah()
+  const servoControl = !telemetry.automatic && telemetry.arduino && telemetry.servo
+  const update = (values: Partial<Telemetry>) => command({ type: 'update', values })
+  return <section className='grid min-w-0 gap-4 md:grid-cols-2'>
+    <Panel title='Mode Operasi' subtitle='Pilih manual untuk mengubah posisi servo secara langsung.' action={<Status good positive='Simulasi aktif' negative='Koneksi diperlukan'/>}>
+      <div className='flex flex-wrap gap-2' role='group' aria-label='Mode operasi'>
+        <Button aria-pressed={telemetry.automatic} variant={telemetry.automatic ? 'default' : 'outline'} onClick={() => update({ automatic: true })} className='min-h-11'>Otomatis</Button>
+        <Button aria-pressed={!telemetry.automatic} variant={!telemetry.automatic ? 'default' : 'outline'} onClick={() => update({ automatic: false })} className='min-h-11'>Manual</Button>
+      </div>
+    </Panel>
+    <Panel title='Servo MG996R'>
+      <RangeField label='Sudut servo' value={telemetry.angle} max={180} unit='°' disabled={!servoControl} onChange={(angle) => update({ angle })}/>
+      <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!servoControl} onClick={() => update({ angle: 145 })}>Buka Servo</Button><Button variant='outline' className='min-h-11' disabled={!servoControl} onClick={() => update({ angle: 90 })}>Tutup Servo</Button></div>
+    </Panel>
+    <Panel title='Reset Sistem' subtitle='Mulai ulang koneksi dan aktuator dengan mempertahankan riwayat pemilahan.'>
+      <ConfirmAction title='Mulai ulang perangkat?' description='Aktuator dan status koneksi akan kembali ke pengaturan awal.' onConfirm={() => { if (command({ type: 'restart' })) toast.success('Perangkat virtual dimulai ulang') }}>
+        <Button variant='outline' className='min-h-11 self-start'><RotateCcw size={16}/>Reset Sistem</Button>
+      </ConfirmAction>
+    </Panel>
+  </section>
+}
+
+const controlFailures = {
+  'wrong-password': 'Kata sandi admin salah. Perintah tidak dikirim.',
+  'not-configured': 'PILAH_ADMIN_PASSWORD belum dipasang di Vercel, jadi alat belum bisa dikendalikan.',
+  failed: 'Perintah gagal dikirim. Periksa koneksi internet, lalu coba lagi.',
+} as const
+/** Alat biasanya mengikuti perintah dalam beberapa detik. Setelah selang ini kemungkinan ada masalah kabel. */
+const RESPONSE_TIMEOUT_MS = 25000
+/** Geseran dikirim setelah penggeser diam sebentar, bukan pada setiap derajat. */
+const SLIDER_DELAY_MS = 400
+
+function DeviceControl() {
+  const { realTelemetry, realOnline, realReported, deviceControl, adminPassword, controlDevice, setAdminPassword } = usePilah()
+  const [busy, setBusy] = useState(false)
+  const [draftAngle, setDraftAngle] = useState<number | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const telemetry = realOnline ? realTelemetry : null
+  // Hanya kode Nano dan ESP32 yang mendukung kendali web yang melaporkan mode
+  const supported = telemetry !== null && Boolean(realReported.automatic)
+  const automatic = deviceControl?.automatic ?? telemetry?.automatic ?? true
+  const angle = draftAngle ?? deviceControl?.angle ?? 90
+  const followed = !deviceControl || (telemetry !== null && telemetry.timestamp >= deviceControl.updatedAt
+    && telemetry.automatic === deviceControl.automatic && (deviceControl.automatic || telemetry.angle === deviceControl.angle))
+  const waiting = supported && !followed
+  const overdue = waiting && telemetry.timestamp - deviceControl!.updatedAt > RESPONSE_TIMEOUT_MS
+  const enabled = supported && Boolean(adminPassword) && !busy
+  const servoEnabled = enabled && !automatic
+
+  const send = async (command: ControlCommand) => {
+    window.clearTimeout(timer.current)
+    setBusy(true)
+    const result = await controlDevice(command, adminPassword)
+    setBusy(false)
+    setDraftAngle(null)
+    if (result !== 'sent') toast.error(controlFailures[result])
+    else if (command.type === 'restart') toast.success('Perintah terkirim. Alat mulai ulang dalam beberapa detik.')
+  }
+  const slide = (next: number) => {
+    setDraftAngle(next)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => void send({ type: 'servo', angle: next }), SLIDER_DELAY_MS)
+  }
+  const message = !telemetry ? 'Alat belum terhubung. Nyalakan alat dan pastikan ESP32 tersambung ke WiFi.'
+    : !supported ? 'Alat terhubung, tetapi kodenya belum mendukung kendali dari web. Unggah kode ESP32 dan Nano terbaru.'
+      : overdue ? 'Alat belum mengikuti perintah. Periksa kabel GPIO17 ESP32 → LV3/HV3 → D2 Nano.'
+        : waiting ? 'Menunggu alat menjalankan perintah…'
+          : !adminPassword ? 'Alat siap. Isi kata sandi admin di bawah untuk mengaktifkan tombol.'
+            : automatic ? 'Alat memilah sendiri.' : 'Alat mengikuti kendali manual dan tidak memilah sendiri.'
+
+  return <section className='grid min-w-0 gap-4 md:grid-cols-2'>
+    <Panel title='Mode Operasi' subtitle='Pilih manual untuk mengubah posisi servo secara langsung. Mode kembali otomatis setelah 10 menit tanpa perintah.' action={<Status good={supported} positive='Siap dikendalikan' negative={telemetry ? 'Kode alat lama' : 'Koneksi diperlukan'}/>}>
+      <div className='flex flex-wrap gap-2' role='group' aria-label='Mode operasi'>
+        <Button aria-pressed={automatic} disabled={!enabled} variant={automatic ? 'default' : 'outline'} onClick={() => void send({ type: 'mode', automatic: true })} className='min-h-11'>Otomatis</Button>
+        <Button aria-pressed={!automatic} disabled={!enabled} variant={!automatic ? 'default' : 'outline'} onClick={() => void send({ type: 'mode', automatic: false })} className='min-h-11'>Manual</Button>
+      </div>
+      <p role='status' className='text-sm leading-relaxed text-muted-foreground'>{message}</p>
+    </Panel>
+    <Panel title='Servo MG996R' subtitle='Aktif dalam mode manual. Servo bergerak beberapa detik setelah perintah dikirim.'>
+      <RangeField label='Sudut servo' value={angle} min={DEVICE_SERVO.organic} max={DEVICE_SERVO.inorganic} unit='°' disabled={!servoEnabled} onChange={slide}/>
+      <div className='flex flex-wrap gap-2'>
+        <Button variant='outline' className='min-h-11' disabled={!servoEnabled} onClick={() => void send({ type: 'servo', angle: DEVICE_SERVO.organic })}>Buka ke Organik</Button>
+        <Button variant='outline' className='min-h-11' disabled={!servoEnabled} onClick={() => void send({ type: 'servo', angle: DEVICE_SERVO.inorganic })}>Buka ke Anorganik</Button>
+        <Button variant='outline' className='min-h-11' disabled={!servoEnabled} onClick={() => void send({ type: 'servo', angle: 90 })}>Tutup Servo</Button>
+      </div>
+    </Panel>
+    <Panel title='Reset Sistem' subtitle='Mulai ulang ESP32 dan Nano dengan mempertahankan riwayat pemilahan.'>
+      <ConfirmAction title='Mulai ulang alat?' description='Servo kembali ke tengah, mode kembali otomatis, dan koneksi terputus sebentar.' onConfirm={() => void send({ type: 'restart' })}>
+        <Button variant='outline' className='min-h-11 self-start' disabled={!enabled}><RotateCcw size={16}/>Reset Sistem</Button>
+      </ConfirmAction>
+    </Panel>
+    <Panel title='Kata Sandi Admin' subtitle='Diperlukan agar hanya kamu yang bisa menggerakkan alat. Isi sekali sampai halaman dimuat ulang.'>
+      <label className='block space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin</span><Input type='password' autoComplete='current-password' value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} className='min-h-11 w-full'/></label>
+    </Panel>
+  </section>
+}

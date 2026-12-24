@@ -18,7 +18,7 @@ export const INTAKE_DETECT_THRESHOLD_CM = 15
 /** Sama dengan BATAS_ORGANIK pada kode Arduino Nano dan ESP32. */
 export const DEVICE_ORGANIC_THRESHOLD = 70
 /** Sama dengan SUDUT_ORGANIK dan SUDUT_NON_ORGANIK pada kode Arduino Nano. */
-const DEVICE_SERVO = { organic: 45, inorganic: 135 } as const
+export const DEVICE_SERVO = { organic: 45, inorganic: 135 } as const
 
 export type Telemetry = {
   moisture: number
@@ -172,6 +172,10 @@ export function classify(telemetry: Telemetry, settings: Settings): Waste {
 type AdminFailure = 'wrong-password' | 'not-configured' | 'failed'
 export type ShareResult = 'shared' | AdminFailure
 export type ResetResult = 'reset' | AdminFailure
+export type ControlResult = 'sent' | AdminFailure
+/** Keadaan yang diminta dari alat. Alat sudah mengikutinya jika telemetrinya melaporkan hal yang sama. */
+export type DeviceControl = { automatic: boolean; angle: number; updatedAt: number; restartAt: number }
+export type ControlCommand = { type: 'mode'; automatic: boolean } | { type: 'servo'; angle: number } | { type: 'restart' }
 type State = {
   settings: Settings
   telemetry: Telemetry
@@ -184,6 +188,10 @@ type State = {
   deviceSorts: DeviceSort[]
   /** Waktu reset riwayat alat terakhir. Catatan sampai waktu ini dibuang. */
   resetAt: number
+  /** Perintah terakhir untuk alat, atau null jika belum pernah ada. */
+  deviceControl: DeviceControl | null
+  /** Hanya disimpan di memori, sampai halaman dimuat ulang. */
+  adminPassword: string
   /** Waktu pengaturan bersama yang terakhir diterapkan di peramban ini. */
   settingsVersion: number
   notices: Notice[]
@@ -201,6 +209,9 @@ type State = {
   reset: () => void
   /** Menghapus riwayat alat di Firebase, sehingga ikut kosong di semua peramban. */
   resetDevice: (password: string) => Promise<ResetResult>
+  /** Mengirim perintah ke alat asli. Alat menjalankannya beberapa detik kemudian. */
+  controlDevice: (command: ControlCommand, password: string) => Promise<ControlResult>
+  setAdminPassword: (adminPassword: string) => void
 }
 type Persistent = Pick<State, 'settings' | 'settingsVersion' | 'telemetry' | 'history' | 'notices' | 'speed'>
 function persist(update: Partial<Persistent>) {
@@ -270,6 +281,7 @@ const simulationAdapter: DeviceAdapter = {
 export const TELEMETRY_API_URL = 'https://pilah-monitor.vercel.app/api/telemetry'
 export const SETTINGS_API_URL = 'https://pilah-monitor.vercel.app/api/settings'
 export const RESET_API_URL = 'https://pilah-monitor.vercel.app/api/reset'
+export const CONTROL_API_URL = 'https://pilah-monitor.vercel.app/api/control'
 export const DEVICE_TIMEOUT_MS = 15000
 
 function readBoolean(obj: Record<string, unknown>, keys: string[]): boolean | undefined {
@@ -434,6 +446,10 @@ function applyReset(state: State, resetAt: number): Partial<State> {
   return { resetAt, deviceSorts, realHistory: deviceHistory(deviceSorts, state.settings), ...(!saved && { storageError: true }) }
 }
 
+/** Jawaban telemetri yang diminta sebelum perintah dikirim bisa tiba belakangan, jadi yang lebih lama diabaikan. */
+const newerControl = (current: DeviceControl | null, next: DeviceControl | null) =>
+  current && (!next || next.updatedAt < current.updatedAt) ? current : next
+
 const realDeviceAdapter: DeviceAdapter = {
   read: () => {
     const state = usePilah.getState()
@@ -459,6 +475,8 @@ export const usePilah = create<State>((set, get) => ({
   realHistory: deviceHistory([], startingSettings),
   deviceSorts: [],
   resetAt: 0,
+  deviceControl: null,
+  adminPassword: '',
   notices: load('notices', noticesSeed),
   speed: load('speed', 2500),
   running: false,
@@ -480,6 +498,7 @@ export const usePilah = create<State>((set, get) => ({
         realTelemetry: parsed.telemetry,
         realOnline: parsed.online,
         realReported: parsed.reported,
+        deviceControl: newerControl(get().deviceControl, data?.control ?? null),
       })
       set((state) => applyReset(state, data?.resetAt ?? 0))
       const known = new Set(get().deviceSorts.map(({ timestamp }) => timestamp))
@@ -555,6 +574,24 @@ export const usePilah = create<State>((set, get) => ({
       return 'failed'
     }
   },
+  controlDevice: async (command, password) => {
+    try {
+      const response = await fetch(CONTROL_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${encodeURIComponent(password)}` },
+        body: JSON.stringify(command),
+      })
+      if (response.status === 401) return 'wrong-password'
+      if (response.status === 503) return 'not-configured'
+      if (!response.ok) return 'failed'
+      const { control } = await response.json() as { control: DeviceControl }
+      set((state) => ({ deviceControl: newerControl(state.deviceControl, control) }))
+      return 'sent'
+    } catch {
+      return 'failed'
+    }
+  },
+  setAdminPassword: (adminPassword) => set({ adminPassword }),
 }))
 
 /** Riwayat untuk mode yang sedang aktif. */
