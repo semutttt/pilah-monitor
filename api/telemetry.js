@@ -69,11 +69,12 @@ export default {
         // ?since=<timestamp> menyertakan pemilahan sejak waktu itu; since=0 berarti seluruh riwayat
         const since = new URL(request.url, 'http://localhost').searchParams.get('since')
         if (since !== null && !/^\d{1,13}$/.test(since)) return reply({ error: 'since tidak valid' }, 400)
-        const [latest, sorts] = await Promise.all([
+        const [latest, resetAt, sorts] = await Promise.all([
           device.child('latest').get(),
+          device.child('resetAt').get(),
           since === null ? null : device.child('sorts').orderByKey().startAt(since.padStart(13, '0')).limitToLast(MAX_SORTS).get(),
         ])
-        return reply({ reading: latest.val(), ...(sorts && { sorts: Object.values(sorts.val() ?? {}) }) })
+        return reply({ reading: latest.val(), resetAt: resetAt.val() ?? 0, ...(sorts && { sorts: Object.values(sorts.val() ?? {}) }) })
       }
 
       // Nano selalu memilah saat sampah berjarak 1-15 cm, jadi bacaan seperti itu dicatat sebagai satu pemilahan

@@ -1,11 +1,10 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { adminError } from './_admin.js'
 import { deviceRef } from './_firebase.js'
 
 const numberRanges = {
   threshold: [1, 99], dry: [0, 99], wet: [1, 100],
   depthOrganic: [5, 300], depthInorganic: [5, 300], warningLevel: [1, 99],
 }
-const digest = (text) => createHash('sha256').update(text).digest()
 
 function parseSettings(body) {
   if (!body || typeof body !== 'object') return null
@@ -35,11 +34,8 @@ export default {
 
     let shared = null
     if (request.method === 'PUT') {
-      const password = process.env.PILAH_ADMIN_PASSWORD
-      if (!password) return reply({ error: 'PILAH_ADMIN_PASSWORD belum diatur' }, 503)
-      if (!timingSafeEqual(digest(request.headers.get('authorization') ?? ''), digest(`Bearer ${encodeURIComponent(password)}`))) {
-        return reply({ error: 'Kata sandi salah' }, 401)
-      }
+      const denied = adminError(request)
+      if (denied) return reply({ error: denied.error }, denied.status)
       const settings = parseSettings(await request.json().catch(() => null))
       if (!settings) return reply({ error: 'Pengaturan tidak valid' }, 400)
       shared = { settings, updatedAt: Date.now() }
