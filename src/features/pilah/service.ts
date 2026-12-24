@@ -15,6 +15,10 @@ export type Settings = {
   mode: Mode
 }
 export const INTAKE_DETECT_THRESHOLD_CM = 15
+/** Sama dengan BATAS_ORGANIK pada kode Arduino Nano dan ESP32. */
+export const DEVICE_ORGANIC_THRESHOLD = 70
+/** Sama dengan SUDUT_ORGANIK dan SUDUT_NON_ORGANIK pada kode Arduino Nano. */
+const DEVICE_SERVO = { organic: 45, inorganic: 135 } as const
 
 export type Telemetry = {
   moisture: number
@@ -44,8 +48,9 @@ export type SortingRecord = {
   moisture: number | null
   success: boolean
   servo: number
-  organic: number
-  inorganic: number
+  /** Kapasitas wadah dalam persen, atau null jika alat tidak melaporkannya. */
+  organic: number | null
+  inorganic: number | null
   available: number
 }
 export type Notice = {
@@ -173,6 +178,8 @@ type State = {
   realOnline: boolean
   realReported: Partial<Record<keyof Telemetry, boolean>>
   history: SortingRecord[]
+  /** Pemilahan dari perangkat fisik, disimpan terpisah dari riwayat simulasi. */
+  realHistory: SortingRecord[]
   notices: Notice[]
   running: boolean
   speed: number
@@ -268,7 +275,7 @@ function readNumber(obj: Record<string, unknown>, keys: string[]): number | unde
   return undefined
 }
 
-function parseRealReading(raw: unknown): {
+export function parseRealReading(raw: unknown, settings: Settings): {
   telemetry: Telemetry | null
   online: boolean
   reported: Partial<Record<keyof Telemetry, boolean>>
@@ -292,7 +299,6 @@ function parseRealReading(raw: unknown): {
   const hasAngle = typeof reading.angle === 'number' && Number.isFinite(reading.angle)
 
   // Dukungan field dari ESP32 saat ini: s1/organik, s2/anorganik, s3/masuk (jarak dalam cm; -1 = tidak terbaca)
-  const { settings } = usePilah.getState()
   const organicDistanceRaw = readNumber(reading, ['organik', 's1', 'organicDistance', 'organic_distance'])
   const inorganicDistanceRaw = readNumber(reading, ['anorganik', 's2', 'inorganicDistance', 'inorganic_distance'])
   const hasOrganicDistance = organicDistanceRaw !== undefined && organicDistanceRaw >= 0
@@ -324,9 +330,10 @@ function parseRealReading(raw: unknown): {
   const ultrasonicIntake = explicitIntakeConnected !== undefined
     ? explicitIntakeConnected
     : (hasIntakeDistance || explicitDetected !== undefined)
-  const detected = explicitDetected !== undefined
-    ? explicitDetected
-    : (hasIntakeDistance ? intakeDistanceRaw > 0 && intakeDistanceRaw <= INTAKE_DETECT_THRESHOLD_CM : false)
+  // Jarak diutamakan karena Nano memilah berdasarkan jarak; -1 berarti sensor tidak membaca objek.
+  const detected = intakeDistanceRaw !== undefined
+    ? intakeDistanceRaw > 0 && intakeDistanceRaw <= INTAKE_DETECT_THRESHOLD_CM
+    : explicitDetected ?? false
 
   const arduino = typeof reading.arduino === 'boolean' ? reading.arduino : hasMoisture
   const uart = typeof reading.uart === 'boolean' ? reading.uart : arduino
@@ -391,6 +398,24 @@ function parseRealReading(raw: unknown): {
   }
 }
 
+/**
+ * Mengubah satu bacaan alat menjadi catatan pemilahan, atau null jika tidak ada sampah.
+ * Nano selalu menggerakkan servo ketika jarak sampah masuk 1–15 cm, lalu mengirim bacaan itu,
+ * jadi setiap bacaan baru dengan sampah terdeteksi mewakili satu pemilahan.
+ * `success` berarti servo diperintahkan memilah; alat tidak punya sensor untuk memastikan sampah jatuh.
+ */
+export function recordFromReading({ telemetry, reported }: ReturnType<typeof parseRealReading>): SortingRecord | null {
+  if (!telemetry || !telemetry.detected || !reported.detected || !reported.moisture) return null
+  const waste = telemetry.moisture > DEVICE_ORGANIC_THRESHOLD ? 'organic' : 'inorganic'
+  return {
+    id: 'ALT-' + telemetry.timestamp.toString(36).toUpperCase(),
+    timestamp: telemetry.timestamp, waste, moisture: telemetry.moisture, success: true, servo: DEVICE_SERVO[waste],
+    organic: reported.organic ? telemetry.organic : null,
+    inorganic: reported.inorganic ? telemetry.inorganic : null,
+    available: connections.filter(([key]) => telemetry[key]).length * 25,
+  }
+}
+
 const realDeviceAdapter: DeviceAdapter = {
   read: () => {
     const state = usePilah.getState()
@@ -409,6 +434,7 @@ export const usePilah = create<State>((set, get) => ({
   realOnline: false,
   realReported: {},
   history: load<SortingRecord[] | null>('history', null) ?? demoHistory(),
+  realHistory: load<SortingRecord[]>('realHistory', []),
   notices: load('notices', noticesSeed),
   speed: load('speed', 2500),
   running: false,
@@ -423,12 +449,19 @@ export const usePilah = create<State>((set, get) => ({
         return
       }
       const data = await response.json()
-      const parsed = parseRealReading(data?.reading)
+      const parsed = parseRealReading(data?.reading, get().settings)
       set({
         realTelemetry: parsed.telemetry,
         realOnline: parsed.online,
         realReported: parsed.reported,
       })
+      const record = recordFromReading(parsed)
+      if (record && !get().realHistory.some(({ id }) => id === record.id)) {
+        // Gabungkan dengan penyimpanan agar catatan dari tab lain tidak tertimpa.
+        const merged = new Map([...load<SortingRecord[]>('realHistory', []), ...get().realHistory, record].map((row) => [row.id, row]))
+        const realHistory = [...merged.values()].sort((a, b) => b.timestamp - a.timestamp)
+        set({ realHistory, storageError: !save('realHistory', realHistory) })
+      }
     } catch {
       set({ realOnline: false })
     } finally {
@@ -453,6 +486,9 @@ export const usePilah = create<State>((set, get) => ({
   },
 }))
 
+/** Riwayat untuk mode yang sedang aktif. */
+export const activeHistory = (state: Pick<State, 'settings' | 'history' | 'realHistory'>) => state.settings.mode === 'simulation' ? state.history : state.realHistory
+
 export type Period = 'day' | 'week' | 'month' | 'custom'
 export type Range = { period: Period; start: string; end: string }
 export const defaultRange: Range = { period: 'week', start: '', end: '' }
@@ -474,11 +510,17 @@ export function summarize(history: SortingRecord[]) {
       stats.success++
       stats[row.waste]++
     }
-    stats.organicLevel += row.organic
-    stats.inorganicLevel += row.inorganic
+    if (row.organic !== null) {
+      stats.organicLevel += row.organic
+      stats.organicSamples++
+    }
+    if (row.inorganic !== null) {
+      stats.inorganicLevel += row.inorganic
+      stats.inorganicSamples++
+    }
     stats.availability += row.available
     return stats
-  }, { success: 0, organic: 0, inorganic: 0, unknown: 0, organicLevel: 0, inorganicLevel: 0, availability: 0 })
+  }, { success: 0, organic: 0, inorganic: 0, unknown: 0, organicLevel: 0, organicSamples: 0, inorganicLevel: 0, inorganicSamples: 0, availability: 0 })
 }
 export function chartSeries(history: SortingRecord[], range: Range) {
   const bounds = rangeBounds(range)
@@ -489,7 +531,17 @@ export function chartSeries(history: SortingRecord[], range: Range) {
   const days = Math.max(0, Math.ceil((end - first) / dayMs))
   const step = range.period === 'day' ? 3 * 36e5 : Math.max(1, Math.ceil(days / (range.period === 'month' ? 10 : 14))) * dayMs
   const labels = new Intl.DateTimeFormat('id-ID', days === 7 ? { timeZone, weekday: 'short' } : { timeZone, day: 'numeric', month: 'short' })
+  const dayLabels = new Intl.DateTimeFormat('id-ID', { timeZone, day: 'numeric', month: 'short' })
+  const weekday = new Intl.DateTimeFormat('id-ID', { timeZone, weekday: 'short' })
+  /** Keterangan lengkap untuk laporan, misalnya "Sel, 22 Des" atau "1 Des – 3 Des". */
+  const interval = (from: number) => {
+    const until = Math.min(from + step, end)
+    if (range.period === 'day') return `${formatTime(from)} – ${formatTime(until)}`
+    if (until - from <= dayMs) return `${weekday.format(from)}, ${dayLabels.format(from)}`
+    return `${dayLabels.format(from)} – ${dayLabels.format(until - 1)}`
+  }
   const buckets = Array.from({ length: Math.ceil(Math.max(0, end - first) / step) }, (_, i) => ({
+    interval: interval(first + i * step),
     label: range.period === 'day' ? formatTime(first + i * step) : labels.format(first + i * step),
     organic: 0, inorganic: 0, availability: 0, samples: 0,
   }))
@@ -502,14 +554,3 @@ export function chartSeries(history: SortingRecord[], range: Range) {
   }
   return buckets.map((bucket) => ({ ...bucket, performance: bucket.samples ? Math.round(bucket.availability / bucket.samples) : null }))
 }
-
-export function exportCsv(file: string, rows: (string | number | null)[][]) {
-  const csv = rows.map((row) => row.map((value) => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n')
-  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = file
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-

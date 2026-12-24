@@ -215,5 +215,6 @@ export function buildWorkbook(sheets: Sheet[], title: string): Uint8Array<ArrayB
 
   const contentTypes = `${HEAD}<Types xmlns="${PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${types.map(([path, type]) => `<Override PartName="/${path}" ContentType="${type}"/>`).join('')}</Types>`
   const encoded = Object.entries({ '[Content_Types].xml': contentTypes, ...files }).map(([path, xml]) => [path, strToU8(xml)])
-  return zipSync(Object.fromEntries(encoded), { level: 6 })
+  // Disalin agar tipenya Uint8Array<ArrayBuffer> pada semua versi fflate; Blob mensyaratkannya.
+  return new Uint8Array(zipSync(Object.fromEntries(encoded), { level: 6 }))
 }
