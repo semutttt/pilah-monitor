@@ -19,7 +19,13 @@ function parseSettings(body) {
     settings[key] = text
   }
   if (settings.wet <= settings.dry || !['simulation', 'real'].includes(body.mode)) return null
-  return { ...settings, mode: body.mode }
+  settings.mode = body.mode
+  // Halaman versi lama belum mengirim pilihan Efek Natal
+  if (body.festive !== undefined) {
+    if (!['auto', 'on', 'off'].includes(body.festive)) return null
+    settings.festive = body.festive
+  }
+  return settings
 }
 
 /** Pengaturan bersama untuk semua peramban. Siapa pun dapat membaca; menyimpan memerlukan PILAH_ADMIN_PASSWORD. */
