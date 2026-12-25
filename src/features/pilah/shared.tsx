@@ -30,7 +30,7 @@ export function Panel({ title, subtitle, action, children, className }: { title:
   </Card>
 }
 
-export function Metric({ title, value, note, icon: Icon, tone = 'green' }: { title: string; value: string; note: string; icon: LucideIcon; tone?: 'green' | 'lime' | 'amber' | 'blue' }) {
+export function Metric({ title, value, note, icon: Icon, tone = 'green' }: { title: string; value: ReactNode; note: string; icon: LucideIcon; tone?: 'green' | 'lime' | 'amber' | 'blue' }) {
   return <Card className='metric-card min-w-0 gap-0 rounded-[15px] px-4 py-4 shadow-[0_1px_2px_#17382907] sm:px-5'>
     <div className='flex min-h-11 items-start justify-between gap-2'>
       <p className='pt-1.5 text-sm leading-tight font-semibold text-muted-foreground'>{title}</p>
@@ -74,7 +74,7 @@ export function ActivityChart({ history, range, performance = false }: { history
   const data = chartSeries(history, range)
   return <div className='min-w-0 space-y-4'>
     {!performance && <Legend items={[{ label: 'Organik', color: chartColors[0] }, { label: 'Anorganik', color: chartColors[1] }]}/>}
-    <div className='h-[200px] w-full min-w-0 sm:h-[205px]' aria-label={performance ? 'Grafik ketersediaan koneksi' : 'Grafik jumlah pemilahan'}>
+    <div className='chart-reveal h-[200px] w-full min-w-0 sm:h-[205px]' aria-label={performance ? 'Grafik ketersediaan koneksi' : 'Grafik jumlah pemilahan'}>
       <ResponsiveContainer width='100%' height='100%' minWidth={0}>
         <AreaChart data={data} margin={{ top: 7, right: 9, bottom: 0, left: 0 }}>
           <defs>
@@ -102,7 +102,7 @@ export function Composition({ history }: { history: SortingRecord[] }) {
   const total = organic + inorganic
   const rows = [{ name: 'Organik', value: organic }, { name: 'Anorganik', value: inorganic }]
   return <>
-    <div className='relative mx-auto h-[166px] w-full max-w-[240px]' aria-label={`Organik ${organic}, anorganik ${inorganic}`}>
+    <div className='donut-reveal relative mx-auto h-[166px] w-full max-w-[240px]' aria-label={`Organik ${organic}, anorganik ${inorganic}`}>
       <ResponsiveContainer width='100%' height='100%' minWidth={0}>
         <PieChart>
           <Pie data={total ? rows : [{ name: 'Kosong', value: 1 }]} nameKey='name' dataKey='value' outerRadius={78} innerRadius={60} startAngle={90} endAngle={-270} stroke='none' paddingAngle={organic && inorganic ? 3 : 0} cornerRadius={4} isAnimationActive={false}>
@@ -130,7 +130,7 @@ export function WasteBadge({ waste }: { waste: Waste }) {
 }
 
 export function Status({ good, positive = 'Aktif', negative = 'Terputus' }: { good: boolean; positive?: string; negative?: string }) {
-  return <span className={cn('inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap', good ? 'tone-green' : 'tone-red')}><span className='size-1.5 rounded-full bg-current' aria-hidden='true'/>{good ? positive : negative}</span>
+  return <span className={cn('inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap', good ? 'tone-green' : 'tone-red')}><span className={cn('size-1.5 rounded-full bg-current', good && 'status-live')} aria-hidden='true'/>{good ? positive : negative}</span>
 }
 
 export function NoticeItem({ notice, action }: { notice: Notice; action?: ReactNode }) {
@@ -155,7 +155,7 @@ export function Capacity({ label, percent, warningLevel, distance, tone }: { lab
       <span className='min-w-0 text-sm font-semibold'>{label}</span>
       <strong className='ml-auto text-sm tabular-nums'>{number(percent)}%</strong>
     </div>
-    <div role='progressbar' aria-label={label} aria-valuenow={percent} className='h-2 overflow-hidden rounded-full bg-muted'><div className={cn('h-full rounded-full transition-[width] motion-reduce:transition-none', color)} style={{ width: percent + '%' }}/></div>
+    <div role='progressbar' aria-label={label} aria-valuenow={percent} className='h-2 overflow-hidden rounded-full bg-muted'><div className={cn('capacity-fill h-full rounded-full transition-[width] motion-reduce:transition-none', color)} style={{ width: percent + '%' }}/></div>
     {distance !== undefined && <p className='text-xs text-muted-foreground'>Jarak ultrasonik {number(distance)} cm</p>}
   </div>
 }

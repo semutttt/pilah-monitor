@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Activity, Box, CircleCheck, CircuitBoard, Cpu, Leaf, Package, Radio, Recycle, Wifi } from 'lucide-react'
+import { Activity, Box, CircleCheck, CircuitBoard, Cpu, Leaf, Milk, Package, Radio, Recycle, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CountUp, DriftingLeaves } from './motion'
 import { ActivityChart, Capacity, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Status, WasteBadge } from './shared'
 import { activeHistory, activeNotices, connections, defaultRange, filterHistory, formatTime, number, summarize, usePilah, wasteNames, type Range } from './service'
 
@@ -10,6 +11,8 @@ export function BinIllustration() {
     <div className='hero-orb hero-orb-outer'/><div className='hero-orb hero-orb-inner'/>
     <div className='hero-art-grid'/>
     <span className='hero-signal'><Wifi size={18} strokeWidth={1.8}/></span>
+    <Leaf size={20} className='hero-item hero-item-organic'/>
+    <Milk size={20} className='hero-item hero-item-inorganic'/>
     <div className='hero-device'><span/><span/><span/></div>
     <div className='hero-bin hero-bin-organic'>
       <div className='hero-bin-lid'/><div className='hero-bin-face'><Leaf size={32} strokeWidth={1.55}/></div>
@@ -40,6 +43,7 @@ export function Dashboard() {
     <PageHeading title='Dashboard' description='Ringkasan aktivitas pemilahan dan kondisi perangkat.'><PeriodFilter range={range} update={setRange}/></PageHeading>
 
     <section className='pilah-hero relative isolate flex min-h-[204px] min-w-0 items-center overflow-hidden rounded-[17px] px-5 py-6 sm:px-7 lg:px-8' aria-label='Ringkasan status sistem'>
+      <DriftingLeaves/>
       <div className='relative z-10 max-w-[530px] space-y-2.5'>
         <div className='inline-flex items-center gap-2 rounded-full border border-[#79b18566] bg-[#e0fac719] px-2.5 py-1 text-xs font-semibold text-[#e2f7d6]'>
           <span className='size-1.5 rounded-full bg-[#b8f395]' aria-hidden='true'/>
@@ -55,10 +59,10 @@ export function Dashboard() {
     </section>
 
     <section aria-label='Statistik pemilahan' className='grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 xl:gap-4'>
-      <Metric title='Total Dipilah' value={number(success)} note={records.length ? `Dari ${number(records.length)} percobaan` : 'Pemilahan berhasil pada periode ini'} icon={Box}/>
-      <Metric title='Sampah Organik' value={number(organic)} note={success ? `${number(organic / success * 100)}% dari pemilahan berhasil` : 'Pemilahan berhasil pada periode ini'} icon={Leaf} tone='lime'/>
-      <Metric title='Sampah Anorganik' value={number(inorganic)} note={success ? `${number(inorganic / success * 100)}% dari pemilahan berhasil` : 'Pemilahan berhasil pada periode ini'} icon={Package} tone='amber'/>
-      <Metric title='Tingkat Keberhasilan' value={records.length ? number(success / records.length * 100) + '%' : '—'} note='Persentase dari seluruh percobaan' icon={CircleCheck} tone='blue'/>
+      <Metric title='Total Dipilah' value={<CountUp value={success}/>} note={records.length ? `Dari ${number(records.length)} percobaan` : 'Pemilahan berhasil pada periode ini'} icon={Box}/>
+      <Metric title='Sampah Organik' value={<CountUp value={organic}/>} note={success ? `${number(organic / success * 100)}% dari pemilahan berhasil` : 'Pemilahan berhasil pada periode ini'} icon={Leaf} tone='lime'/>
+      <Metric title='Sampah Anorganik' value={<CountUp value={inorganic}/>} note={success ? `${number(inorganic / success * 100)}% dari pemilahan berhasil` : 'Pemilahan berhasil pada periode ini'} icon={Package} tone='amber'/>
+      <Metric title='Tingkat Keberhasilan' value={records.length ? <CountUp value={success / records.length * 100} suffix='%'/> : '—'} note='Persentase dari seluruh percobaan' icon={CircleCheck} tone='blue'/>
     </section>
 
     <section aria-label='Grafik pemilahan' className='pilah-columns'>

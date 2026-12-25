@@ -14,6 +14,7 @@ import { useTheme } from '@/context/theme-provider'
 import { canOpen, logout, useAccess } from './access'
 import { festiveActive, useFestive } from './festive'
 import { FestiveLights, SantaHat, Snowfall } from './festive-effects'
+import { Welcome } from './motion'
 import { activeNotices, usePilah } from './service'
 
 const groups = [
@@ -86,6 +87,7 @@ function Workspace({ festive }: { festive: boolean }) {
   const modeLabel = <><span className='size-[7px] rounded-full bg-current' aria-hidden='true'/>{settings.mode === 'simulation' ? 'Mode Simulasi' : 'Mode Perangkat Fisik'}</>
 
   return <>
+    <Welcome admin={admin}/>
     {festive && <Snowfall dark={resolvedTheme === 'dark'}/>}
     <a href='#pilah-main' className='sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:p-3'>Ke konten utama</a>
     <Sidebar collapsible='icon' className='!border-sidebar-border'>
@@ -181,7 +183,8 @@ function Workspace({ festive }: { festive: boolean }) {
 }
 
 export function PilahLayout() {
+  const entering = useAccess((state) => state.entering)
   const festive = festiveActive(useFestive((state) => state.choice))
-  return <SidebarProvider className={`pilah-shell min-w-0${festive ? ' festive' : ''}`} style={{ '--sidebar-width': '245px', '--sidebar-width-icon': '58px' } as CSSProperties}><Workspace festive={festive}/></SidebarProvider>
+  return <SidebarProvider className={`pilah-shell min-w-0${festive ? ' festive' : ''}${entering ? ' pilah-entering' : ''}`} style={{ '--sidebar-width': '245px', '--sidebar-width-icon': '58px' } as CSSProperties}><Workspace festive={festive}/></SidebarProvider>
 }
 

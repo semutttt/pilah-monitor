@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Leaf, Milk, Recycle } from 'lucide-react'
+import { useAccess } from './access'
+import { number } from './service'
+import './motion.css'
+
+const WELCOME_MS = 1700
+const COUNT_MS = 1000
+
+export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Sambutan setelah login. Isi halaman menunggu sampai sambutan mulai terbuka. */
+export function Welcome({ admin }: { admin: boolean }) {
+  const entering = useAccess((state) => state.entering)
+  const [shown, setShown] = useState(() => entering && !reducedMotion())
+
+  useEffect(() => {
+    if (!entering) return
+    const timer = window.setTimeout(() => useAccess.setState({ entering: false }), shown ? WELCOME_MS : 0)
+    return () => window.clearTimeout(timer)
+  }, [entering, shown])
+
+  if (!shown) return null
+  return <div
+    role='status' className={`welcome${entering ? '' : ' welcome-leave'}`}
+    onClick={() => useAccess.setState({ entering: false })}
+    onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShown(false) }}
+  >
+    <div aria-hidden='true' className='welcome-art'>
+      <span className='welcome-ring'/><span className='welcome-ring welcome-ring-late'/>
+      <span className='welcome-orbit'><Leaf size={24}/></span>
+      <span className='welcome-orbit welcome-orbit-opposite'><Milk size={24}/></span>
+      <span className='welcome-logo'><Recycle size={54} strokeWidth={2}/></span>
+    </div>
+    <p className='welcome-title'>Selamat datang{admin ? ', Admin' : ''}</p>
+    <p className='welcome-text'>{admin ? 'Menyiapkan kendali dan data alat…' : 'Menyiapkan data pemantauan…'}</p>
+    <span aria-hidden='true' className='welcome-bar'/>
+  </div>
+}
+
+/** Angka yang bergerak dari nilai sebelumnya ke nilai terbaru. */
+export function CountUp({ value, suffix = '' }: { value: number; suffix?: string }) {
+  const waiting = useAccess((state) => state.entering)
+  const [shown, setShown] = useState(0)
+  const current = useRef(0)
+
+  useEffect(() => {
+    if (waiting) return
+    const from = current.current
+    const start = performance.now()
+    const length = from === value || reducedMotion() ? 0 : COUNT_MS
+    let frame = requestAnimationFrame(function step(now) {
+      const progress = length ? Math.min(1, Math.max(0, now - start) / length) : 1
+      current.current = progress === 1 ? value : from + (value - from) * (1 - (1 - progress) ** 3)
+      setShown(current.current)
+      if (progress < 1) frame = requestAnimationFrame(step)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [value, waiting])
+
+  return <>{number(shown === value ? value : Math.round(shown))}{suffix}</>
+}
+
+const leaves = [[6, 15, 0, 13], [24, 11, -7, 16], [43, 17, -3, 14], [61, 12, -11, 17], [82, 15, -5, 15]] as const
+
+/** Daun yang melayang di latar banner. */
+export function DriftingLeaves() {
+  return <div aria-hidden='true' className='hero-leaves'>
+    {leaves.map(([left, size, delay, duration]) => <Leaf key={left} size={size} style={{ left: `${left}%`, animationDelay: `${delay}s`, animationDuration: `${duration}s` } as CSSProperties}/>)}
+  </div>
+}

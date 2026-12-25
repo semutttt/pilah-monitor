@@ -1,22 +1,17 @@
 import type { ReactNode } from 'react'
 
-const snow = '#fff'
-
 /** Tong sampah dengan titik asal di tengah alasnya. */
-function Bin({ x, body, shade, lid, festive, children }: { x: number; body: string; shade: string; lid: string; festive: boolean; children: ReactNode }) {
+function Bin({ x, body, shade, lid, children }: { x: number; body: string; shade: string; lid: string; children: ReactNode }) {
   return <g transform={`translate(${x} 352)`}>
     <path d='M-44-96H44L36 0H-36Z' fill={body}/>
     <path d='M22-96H44L36 0H18Z' fill={shade}/>
     <rect x='-50' y='-108' width='100' height='14' rx='6' fill={lid}/>
-    {festive && <path d='M-48-107c4-9 14-8 18-5 6-7 18-6 22 0 7-6 17-5 21 1 6-5 20-5 25 4z' fill={snow}/>}
     <circle cy='-48' r='22' fill='#f4fbf2'/>
     {children}
   </g>
 }
 
-const bulbs = [[166, 105, '#ef4b55'], [190, 113, '#eda62b'], [215, 117, '#5fc27e'], [240, 118, '#4a9fd8'], [265, 117, '#ef4b55'], [290, 113, '#eda62b'], [314, 105, '#5fc27e']] as const
-
-export function LoginIllustration({ festive }: { festive: boolean }) {
+export function LoginIllustration() {
   return <svg className='login-illustration' viewBox='0 0 480 400' role='img' aria-label='Alat pemilah mengarahkan sampah ke tong organik dan anorganik'>
     <path d='M92 74C150 8 262 30 336 44c86 16 124 84 112 158-10 66-52 72-80 118-34 54-128 66-202 48C74 346 18 300 28 222c7-58 22-100 64-148Z' fill='#d3e8d8'/>
     <path d='M126 118c54-48 150-46 216-22 66 26 76 94 50 150-28 62-98 88-170 82-82-6-136-46-138-108-2-44 12-76 42-102Z' fill='#b4d6bf'/>
@@ -46,10 +41,10 @@ export function LoginIllustration({ festive }: { festive: boolean }) {
     {/* Sinyal WiFi */}
     <g fill='none' stroke='#2f7350' strokeWidth='5' strokeLinecap='round' className='login-pulse'><path d='M338 112q9 14 0 28'/><path d='M352 102q16 24 0 48'/><path d='M366 92q23 34 0 68'/></g>
 
-    <Bin x={152} body='#4fa06f' shade='#3c875a' lid='#2f7350' festive={festive}>
+    <Bin x={152} body='#4fa06f' shade='#3c875a' lid='#2f7350'>
       <path d='M-11-38c-3-18 9-25 23-24 1 16-7 27-23 24Zm-3 5 14-16' fill='#4fa06f' stroke='#2f7350' strokeWidth='2.5' strokeLinecap='round'/>
     </Bin>
-    <Bin x={328} body='#e3b04f' shade='#cb9636' lid='#a87722' festive={festive}>
+    <Bin x={328} body='#e3b04f' shade='#cb9636' lid='#a87722'>
       <path d='M-4-63h8v5l4 6v18q0 3-3 3H-5q-3 0-3-3v-18l4-6Z' fill='#e3b04f' stroke='#a87722' strokeWidth='2.5' strokeLinejoin='round'/>
     </Bin>
 
@@ -63,10 +58,5 @@ export function LoginIllustration({ festive }: { festive: boolean }) {
       <rect x='46' y='124' width='40' height='6' rx='3' fill='#b4d6bf'/>
       <g fill='#4fa06f'><rect x='48' y='154' width='12' height='18' rx='3'/><rect x='66' y='144' width='12' height='28' rx='3'/><rect x='102' y='138' width='12' height='34' rx='3'/></g><rect x='84' y='150' width='12' height='22' rx='3' fill='#e3b04f'/>
     </g>
-
-    {festive && <g>
-      <path d='M154 100q86 34 172 0' fill='none' stroke='#0e2017' strokeWidth='2.5'/>
-      {bulbs.map(([x, y, color], i) => <ellipse key={x} cx={x} cy={y + 7} rx='4.5' ry='6.5' fill={color} className={i % 2 ? 'login-pulse' : 'login-pulse login-pulse-late'}/>)}
-    </g>}
   </svg>
 }

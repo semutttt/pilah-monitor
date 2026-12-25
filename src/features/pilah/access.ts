@@ -22,7 +22,11 @@ function savedRole(): Role | null {
 }
 
 /** Peran hanya menentukan tampilan. API memeriksa sendiri sesi admin untuk setiap perubahan. */
-export const useAccess = create<{ role: Role | null }>(() => ({ role: savedRole() }))
+export const useAccess = create<{
+  role: Role | null
+  /** Baru saja masuk, dan sambutan masih tampil. */
+  entering: boolean
+}>(() => ({ role: savedRole(), entering: false }))
 
 /** Peran admin dari penyimpanan peramban harus dipastikan ke server sekali setiap halaman dimuat. */
 let verified = false
@@ -53,7 +57,12 @@ export async function ensureRole(): Promise<Role | null> {
   return useAccess.getState().role
 }
 
-export const enterAsGuest = () => setRole('guest')
+function enter(role: Role) {
+  setRole(role)
+  useAccess.setState({ entering: true })
+}
+
+export const enterAsGuest = () => enter('guest')
 
 export async function login(username: string, password: string): Promise<LoginResult> {
   try {
@@ -65,7 +74,7 @@ export async function login(username: string, password: string): Promise<LoginRe
     if (response.status === 401) return 'wrong-credentials'
     if (response.status === 503) return 'not-configured'
     if (!response.ok) return 'failed'
-    setRole('admin')
+    enter('admin')
     return 'ok'
   } catch {
     return 'failed'

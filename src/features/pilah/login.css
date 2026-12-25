@@ -29,7 +29,6 @@
 .login-float { animation: login-float 5s ease-in-out infinite; }
 .login-float-late { animation-delay: -2.5s; }
 .login-pulse { animation: login-pulse 2.4s ease-in-out infinite; }
-.login-pulse-late { animation-delay: -1.2s; }
 @keyframes login-float { 50% { transform: translateY(8px); } }
 @keyframes login-pulse { 50% { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .login-float, .login-pulse { animation: none; } }

@@ -2,8 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowRight, Eye, EyeOff, LoaderCircle, Recycle } from 'lucide-react'
 import { canOpen, enterAsGuest, login, type LoginResult } from './access'
-import { festiveActive, useFestive } from './festive'
-import { SantaHat, Snowfall } from './festive-effects'
 import { LoginIllustration } from './login-illustration'
 import { usePilah } from './service'
 import './login.css'
@@ -18,7 +16,6 @@ export function LoginPage() {
   const { redirect } = useSearch({ from: '/login' })
   const navigate = useNavigate()
   const { settings, syncSettings } = usePilah()
-  const festive = festiveActive(useFestive((state) => state.choice))
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
@@ -46,20 +43,19 @@ export function LoginPage() {
 
   return <div className='login-page'>
     <div aria-hidden='true' className='login-backdrop'><span/><span/><span/><span/><span/></div>
-    {festive && <Snowfall dark/>}
     <main className='login-card'>
       <svg aria-hidden='true' className='login-wave login-wave-wide' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M0 0H37C39 22 58 38 58 64C58 82 51 90 48 100H0Z'/></svg>
       <svg aria-hidden='true' className='login-wave login-wave-narrow' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M0 0H100V72C78 72 66 100 40 98C22 97 14 84 0 86Z'/></svg>
 
       <section className='login-visual'>
         <div className='flex items-center gap-3'>
-          <span className='relative grid size-11 shrink-0 place-items-center rounded-xl bg-[#173f2c] text-[#b8f0ae]'><Recycle size={25} strokeWidth={2.2}/>{festive && <SantaHat/>}</span>
+          <span className='grid size-11 shrink-0 place-items-center rounded-xl bg-[#173f2c] text-[#b8f0ae]'><Recycle size={25} strokeWidth={2.2}/></span>
           <span className='min-w-0'>
             <strong className='block truncate font-manrope text-lg leading-tight font-extrabold tracking-tight text-[#173f2c]'>{settings.appName}</strong>
             <span className='block text-xs font-medium text-[#4b6b59]'>Pemilah Sampah Otomatis</span>
           </span>
         </div>
-        <LoginIllustration festive={festive}/>
+        <LoginIllustration/>
         <p className='login-credit text-xs leading-relaxed text-[#4b6b59]'>© {new Date().getFullYear()} Pilah Monitor<br/>Perangkat PILAH-001</p>
       </section>
 

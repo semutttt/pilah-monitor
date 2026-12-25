@@ -3,6 +3,7 @@ import { Activity, Archive, Bell, Check, ChevronLeft, ChevronRight, Download, Pr
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { CountUp } from './motion'
 import { ActivityChart, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Select, Status, WasteBadge } from './shared'
 import { exportHistory, exportReport } from './report'
 import { activeHistory, activeNotices, defaultRange, filterHistory, formatDate, formatTime, number, rangeBounds, summarize, usePilah, wasteNames, type Range } from './service'
@@ -94,7 +95,7 @@ export function Analytics() {
       <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => exportReport(records, range, mode)}><Download size={16}/>Unduh Excel</Button><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => window.print()}><Printer size={16}/>Cetak / PDF</Button></div>
     </div>
     <section className='grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4' aria-label='Ringkasan analitik'>
-      <Metric title='Berhasil Dipilah' value={number(totals.success)} note='Total hasil pada periode aktif' icon={Archive}/>
+      <Metric title='Berhasil Dipilah' value={<CountUp value={totals.success}/>} note='Total hasil pada periode aktif' icon={Archive}/>
       <Metric title='Perubahan Jumlah Pemilahan' value={change} note={changeNote} icon={Activity} tone='lime'/>
       <Metric title='Rata-rata Wadah Organik' value={average(totals.organicLevel, totals.organicSamples)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='amber'/>
       <Metric title='Rata-rata Wadah Anorganik' value={average(totals.inorganicLevel, totals.inorganicSamples)} note='Kapasitas saat setiap pemilahan' icon={Archive} tone='blue'/>
