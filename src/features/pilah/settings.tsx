@@ -120,7 +120,7 @@ function SettingsForm() {
       return
     }
     setSaving(true)
-    const result = await shareSettings(next, password)
+    const result = await shareSettings({ ...next, festive }, password)
     setSaving(false)
     if (result === 'shared') toast.success('Pengaturan diterapkan ke semua perangkat')
     else setError(shareMessages[result])
@@ -159,7 +159,7 @@ function SettingsForm() {
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Nama aplikasi</span><Input required maxLength={38} value={profile.appName} onChange={(event) => setProfile((previous) => ({ ...previous, appName: event.target.value }))} className='min-h-11 w-full'/></label>
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Nama operator</span><Input required maxLength={38} value={profile.operator} onChange={(event) => setProfile((previous) => ({ ...previous, operator: event.target.value }))} className='min-h-11 w-full'/></label>
         </Panel>
-        <Panel title='Terapkan ke Semua Perangkat' subtitle='Tanpa kata sandi, pengaturan hanya tersimpan di perangkat ini.'>
+        <Panel title='Terapkan ke Semua Perangkat' subtitle='Termasuk Efek Natal. Tanpa kata sandi, pengaturan hanya tersimpan di perangkat ini.'>
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin (opsional)</span><Input type='password' autoComplete='current-password' value={password} onChange={(event) => setPassword(event.target.value)} className='min-h-11 w-full'/></label>
         </Panel>
       </div>

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useFestive, type FestiveChoice } from './festive'
 
 export type Waste = 'organic' | 'inorganic' | 'unknown'
 export type Mode = 'simulation' | 'real'
@@ -14,6 +15,8 @@ export type Settings = {
   warningLevel: number
   mode: Mode
 }
+/** Pengaturan yang disimpan di server untuk semua peramban. */
+export type SharedSettings = Settings & { festive?: FestiveChoice }
 export const INTAKE_DETECT_THRESHOLD_CM = 15
 /** Sama dengan BATAS_ORGANIK pada kode Arduino Nano dan ESP32. */
 export const DEVICE_ORGANIC_THRESHOLD = 70
@@ -200,7 +203,7 @@ type State = {
   storageError: boolean
   syncRealTelemetry: () => Promise<void>
   syncSettings: () => Promise<void>
-  shareSettings: (settings: Settings, password: string) => Promise<ShareResult>
+  shareSettings: (settings: SharedSettings, password: string) => Promise<ShareResult>
   command: (command: DeviceCommand) => boolean
   setRunning: (running: boolean) => void
   setSpeed: (speed: number) => void
@@ -524,9 +527,11 @@ export const usePilah = create<State>((set, get) => ({
     try {
       const response = await fetch(SETTINGS_API_URL, { cache: 'no-store' })
       if (!response.ok) return
-      const { shared } = await response.json() as { shared: { settings: Settings; updatedAt: number } | null }
+      const { shared } = await response.json() as { shared: { settings: SharedSettings; updatedAt: number } | null }
       if (!shared || shared.updatedAt <= get().settingsVersion) return
-      get().saveSettings({ ...get().settings, ...shared.settings })
+      const { festive, ...settings } = shared.settings
+      get().saveSettings({ ...get().settings, ...settings })
+      if (festive) useFestive.getState().setChoice(festive)
       set({ settingsVersion: shared.updatedAt, ...(!persist({ settingsVersion: shared.updatedAt }) && { storageError: true }) })
     } catch {
       // Pengaturan di peramban tetap dipakai sampai API dapat dihubungi

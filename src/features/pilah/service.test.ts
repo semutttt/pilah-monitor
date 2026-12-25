@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { exportHistory, exportReport } from './report'
+import { useFestive } from './festive'
 import { activeHistory, filterHistory, summarize, usePilah } from './service'
 
 const range = { period: 'week' as const, start: '', end: '' }
@@ -112,6 +113,18 @@ describe('pencatatan perangkat fisik', () => {
     respond({ shared: null })
     await usePilah.getState().syncSettings()
     expect(usePilah.getState().settings.depthOrganic).toBe(30)
+  })
+
+  it('menerapkan Efek Natal dari pengaturan bersama tanpa mencampurnya ke pengaturan alat', async () => {
+    useFestive.getState().setChoice('auto')
+    respond({ shared: { settings: { ...initial.settings, festive: 'off' }, updatedAt: 100 } })
+    await usePilah.getState().syncSettings()
+    expect(useFestive.getState().choice).toBe('off')
+    expect(usePilah.getState().settings).not.toHaveProperty('festive')
+    // Pengaturan bersama dari versi lama tidak mengubah pilihan di peramban ini
+    respond({ shared: { settings: initial.settings, updatedAt: 200 } })
+    await usePilah.getState().syncSettings()
+    expect(useFestive.getState().choice).toBe('off')
   })
 
   it('membedakan hasil penyimpanan pengaturan bersama', async () => {
