@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { exportHistory, exportReport } from './report'
 import { useFestive } from './festive'
-import { activeHistory, filterHistory, summarize, usePilah } from './service'
+import { activeHistory, activeNotices, filterHistory, summarize, usePilah } from './service'
 
 const range = { period: 'week' as const, start: '', end: '' }
 const initial = usePilah.getState()
@@ -41,9 +41,9 @@ describe('pencatatan perangkat fisik', () => {
 
   it('menampilkan riwayat dari Firebase tanpa duplikat, walau alat sedang offline', async () => {
     const first = sort(71)
-    expect(await sync([first])).toMatch(/\?since=0$/)
+    expect(await sync([first])).toMatch(/\?since=0&notices=0$/)
     const url = await sync([first, sort(70)])
-    expect(url).toMatch(new RegExp(`since=${first.timestamp - 60000}$`))
+    expect(url).toMatch(new RegExp(`since=${first.timestamp - 60000}&`))
     expect(usePilah.getState().realOnline).toBe(false)
     expect(usePilah.getState().realHistory.map(({ waste, servo, organic, inorganic }) => ({ waste, servo, organic, inorganic }))).toEqual([
       { waste: 'inorganic', servo: 135, organic: 75, inorganic: null },
@@ -146,6 +146,23 @@ describe('pencatatan perangkat fisik', () => {
     respond({ reading: null, sorts: [], control: { ...control, automatic: true, angle: 90, updatedAt: 400 } })
     await usePilah.getState().syncRealTelemetry()
     expect(usePilah.getState().deviceControl).toEqual(control)
+  })
+
+  it('menampilkan notifikasi alat dan mengingat yang dibaca atau dihapus di peramban ini', async () => {
+    const notice = (id: string, timestamp: number) => ({ id, timestamp, title: id, detail: '', severity: 'warning' })
+    const notices = [notice('100000-a', 100000), notice('200000-b', 200000)]
+    respond({ reading: null, sorts: [], notices })
+    await usePilah.getState().syncRealTelemetry()
+    expect(activeNotices(usePilah.getState()).map(({ id, read }) => [id, read])).toEqual([['200000-b', false], ['100000-a', false]])
+    usePilah.getState().updateNotices((previous) => previous.filter(({ id }) => id !== '100000-a').map((entry) => ({ ...entry, read: true })))
+    // Setelah halaman dimuat ulang, server mengirim notifikasi yang sama lagi
+    usePilah.setState({ realNotices: [], noticeMarks: JSON.parse(localStorage.getItem('pilah-v1-noticeMarks')!) })
+    const mock = respond({ reading: null, sorts: [], notices: [...notices, notice('300000-c', 300000)] })
+    await usePilah.getState().syncRealTelemetry()
+    await usePilah.getState().syncRealTelemetry()
+    expect(activeNotices(usePilah.getState()).map(({ id, read }) => [id, read])).toEqual([['300000-c', false], ['200000-b', true]])
+    expect(mock.mock.calls[1][0]).toMatch(/&notices=240000$/)
+    expect(usePilah.getState().notices).toBe(initial.notices)
   })
 
   it('mengekspor Excel dari data alat, termasuk saat kapasitas tidak dilaporkan', async () => {

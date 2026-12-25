@@ -173,6 +173,7 @@ export function classify(telemetry: Telemetry, settings: Settings): Waste {
   return calibrated >= settings.threshold ? 'organic' : 'inorganic'
 }
 
+type NoticeMarks = { read: string[]; hidden: string[] }
 type AdminFailure = 'signed-out' | 'not-configured' | 'failed'
 export type ShareResult = 'shared' | AdminFailure
 export type ResetResult = 'reset' | AdminFailure
@@ -196,7 +197,11 @@ type State = {
   deviceControl: DeviceControl | null
   /** Waktu pengaturan bersama yang terakhir diterapkan di peramban ini. */
   settingsVersion: number
+  /** Notifikasi simulasi. */
   notices: Notice[]
+  /** Notifikasi alat dari server, tanpa yang dihapus di peramban ini. */
+  realNotices: Notice[]
+  noticeMarks: NoticeMarks
   running: boolean
   speed: number
   storageError: boolean
@@ -207,6 +212,7 @@ type State = {
   setRunning: (running: boolean) => void
   setSpeed: (speed: number) => void
   saveSettings: (settings: Settings) => void
+  /** Mengubah notifikasi mode yang aktif. Untuk alat, status dibaca dan dihapus hanya berlaku di peramban ini. */
   updateNotices: (update: (previous: Notice[]) => Notice[]) => void
   reset: () => void
   /** Menghapus riwayat alat di Firebase, sehingga ikut kosong di semua peramban. */
@@ -214,7 +220,7 @@ type State = {
   /** Mengirim perintah ke alat asli. Alat menjalankannya beberapa detik kemudian. */
   controlDevice: (command: ControlCommand) => Promise<ControlResult>
 }
-type Persistent = Pick<State, 'settings' | 'settingsVersion' | 'telemetry' | 'history' | 'notices' | 'speed'>
+type Persistent = Pick<State, 'settings' | 'settingsVersion' | 'telemetry' | 'history' | 'notices' | 'noticeMarks' | 'speed'>
 function persist(update: Partial<Persistent>) {
   return Object.entries(update).map(([key, value]) => save(key, value)).every(Boolean)
 }
@@ -437,6 +443,15 @@ function deviceHistory(sorts: DeviceSort[], settings: Settings): SortingRecord[]
   return [...unique.values()].sort((a, b) => b.timestamp - a.timestamp)
 }
 
+/** Server hanya mengirim 50 notifikasi terbaru, jadi tanda untuk notifikasi yang lebih lama tidak diperlukan. */
+const MAX_HIDDEN_NOTICES = 200
+
+function mergeNotices(state: State, incoming: Omit<Notice, 'read'>[]): Partial<State> {
+  const known = new Set([...state.realNotices.map(({ id }) => id), ...state.noticeMarks.hidden])
+  const added = incoming.filter(({ id }) => !known.has(id)).map((notice) => ({ ...notice, read: state.noticeMarks.read.includes(notice.id) }))
+  return added.length ? { realNotices: [...added, ...state.realNotices].sort((a, b) => b.timestamp - a.timestamp) } : {}
+}
+
 /** Membuang catatan alat sampai waktu reset, termasuk catatan lama yang hanya ada di peramban ini. */
 function applyReset(state: State, resetAt: number): Partial<State> {
   if (resetAt <= state.resetAt) return {}
@@ -497,6 +512,8 @@ export const usePilah = create<State>((set, get) => ({
   resetAt: 0,
   deviceControl: null,
   notices: load('notices', noticesSeed),
+  realNotices: [],
+  noticeMarks: load('noticeMarks', { read: [], hidden: [] }),
   speed: load('speed', 2500),
   running: false,
   storageError: false,
@@ -506,7 +523,8 @@ export const usePilah = create<State>((set, get) => ({
     try {
       const newest = get().deviceSorts.reduce((time, { timestamp }) => Math.max(time, timestamp), 0)
       const since = Math.max(0, newest - SYNC_OVERLAP_MS)
-      const response = await fetch(`${TELEMETRY_API_URL}?since=${since}`, { cache: 'no-store' })
+      const noticesSince = Math.max(0, (get().realNotices[0]?.timestamp ?? 0) - SYNC_OVERLAP_MS)
+      const response = await fetch(`${TELEMETRY_API_URL}?since=${since}&notices=${noticesSince}`, { cache: 'no-store' })
       if (!response.ok) {
         set({ realOnline: false })
         return
@@ -520,6 +538,7 @@ export const usePilah = create<State>((set, get) => ({
         deviceControl: newerControl(get().deviceControl, data?.control ?? null),
       })
       set((state) => applyReset(state, data?.resetAt ?? 0))
+      set((state) => mergeNotices(state, data?.notices ?? []))
       const known = new Set(get().deviceSorts.map(({ timestamp }) => timestamp))
       const added = ((data?.sorts ?? []) as DeviceSort[]).filter(({ timestamp }) => timestamp > get().resetAt && !known.has(timestamp))
       if (added.length) {
@@ -561,6 +580,16 @@ export const usePilah = create<State>((set, get) => ({
     return 'shared'
   },
   updateNotices: (update) => set((state) => {
+    if (state.settings.mode === 'real') {
+      const realNotices = update(state.realNotices)
+      const kept = new Set(realNotices.map(({ id }) => id))
+      const removed = state.realNotices.map(({ id }) => id).filter((id) => !kept.has(id))
+      const noticeMarks = {
+        read: realNotices.filter(({ read }) => read).map(({ id }) => id),
+        hidden: [...removed, ...state.noticeMarks.hidden].slice(0, MAX_HIDDEN_NOTICES),
+      }
+      return { realNotices, noticeMarks, storageError: !persist({ noticeMarks }) }
+    }
     const notices = update(state.notices)
     return { notices, storageError: !persist({ notices }) }
   }),
@@ -585,6 +614,8 @@ export const usePilah = create<State>((set, get) => ({
 
 /** Riwayat untuk mode yang sedang aktif. */
 export const activeHistory = (state: Pick<State, 'settings' | 'history' | 'realHistory'>) => state.settings.mode === 'simulation' ? state.history : state.realHistory
+/** Notifikasi untuk mode yang sedang aktif. */
+export const activeNotices = (state: Pick<State, 'settings' | 'notices' | 'realNotices'>) => state.settings.mode === 'simulation' ? state.notices : state.realNotices
 
 export type Period = 'day' | 'week' | 'month' | 'custom'
 export type Range = { period: Period; start: string; end: string }

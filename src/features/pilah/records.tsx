@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ActivityChart, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Select, Status, WasteBadge } from './shared'
 import { exportHistory, exportReport } from './report'
-import { activeHistory, defaultRange, filterHistory, formatDate, formatTime, number, rangeBounds, summarize, usePilah, wasteNames, type Range } from './service'
+import { activeHistory, activeNotices, defaultRange, filterHistory, formatDate, formatTime, number, rangeBounds, summarize, usePilah, wasteNames, type Range } from './service'
 
 export function HistoryPage() {
   const settings = usePilah((state) => state.settings)
@@ -110,16 +110,17 @@ export function Analytics() {
 }
 
 export function Notifications() {
-  const { notices, settings, updateNotices } = usePilah()
+  const real = usePilah((state) => state.settings.mode === 'real')
+  const updateNotices = usePilah((state) => state.updateNotices)
   const [filter, setFilter] = useState('all')
-  const all = settings.mode === 'simulation' ? notices : []
+  const all = usePilah(activeNotices)
   const unread = all.filter((notice) => !notice.read).length
   const rows = all.filter((notice) => filter === 'all' || (filter === 'unread' ? !notice.read : notice.severity === filter))
   return <>
     <PageHeading title='Notifikasi' description='Tinjau peringatan kapasitas, koneksi, serta kondisi perangkat.'>
       <Button variant='outline' className='min-h-11' disabled={!unread} onClick={() => updateNotices((previous) => previous.map((notice) => ({ ...notice, read: true })))}><Check size={17}/>Tandai Semua Dibaca</Button>
     </PageHeading>
-    <Panel title='Pusat Notifikasi' subtitle={`${unread} notifikasi belum dibaca.`} action={<Select value={filter} label='Filter notifikasi' onChange={setFilter}>
+    <Panel title='Pusat Notifikasi' subtitle={`${unread} notifikasi belum dibaca.${real ? ' Tanda dibaca dan hapus hanya berlaku di perangkat ini.' : ''}`} action={<Select value={filter} label='Filter notifikasi' onChange={setFilter}>
       <option value='all'>Semua notifikasi</option><option value='unread'>Belum dibaca</option><option value='info'>Informasi</option><option value='warning'>Peringatan</option><option value='critical'>Kritis</option>
     </Select>}>
       {rows.length ? <div>{rows.map((notice) => <NoticeItem key={notice.id} notice={notice} action={<div className='flex shrink-0 items-center gap-1'>

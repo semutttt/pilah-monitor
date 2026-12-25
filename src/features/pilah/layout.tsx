@@ -14,7 +14,7 @@ import { useTheme } from '@/context/theme-provider'
 import { canOpen, logout, useAccess } from './access'
 import { festiveActive, useFestive } from './festive'
 import { FestiveLights, SantaHat, Snowfall } from './festive-effects'
-import { usePilah } from './service'
+import { activeNotices, usePilah } from './service'
 
 const groups = [
   { label: 'Ringkasan', pages: [
@@ -45,7 +45,7 @@ function Workspace({ festive }: { festive: boolean }) {
   const current = groups.flatMap(({ pages }) => [...pages]).find(({ to }) => to === pathname)
   const { setOpenMobile, toggleSidebar, isMobile } = useSidebar()
   const { resolvedTheme, setTheme } = useTheme()
-  const { settings, running, speed, notices, storageError, realOnline, realTelemetry, syncRealTelemetry, syncSettings } = usePilah()
+  const { settings, running, speed, storageError, realOnline, realTelemetry, syncRealTelemetry, syncSettings } = usePilah()
   const role = useAccess((state) => state.role)
   const admin = role === 'admin'
   const navigate = useNavigate()
@@ -55,7 +55,7 @@ function Workspace({ festive }: { festive: boolean }) {
   const signOut = async () => {
     if (!await logout()) toast.error('Belum bisa keluar karena server tidak merespons. Coba lagi.')
   }
-  const unread = settings.mode === 'simulation' ? notices.filter((notice) => !notice.read).length : 0
+  const unread = usePilah(activeNotices).filter((notice) => !notice.read).length
   const operator = settings.operator.trim().slice(0, 2).toUpperCase() || 'OP'
 
   useEffect(() => {
