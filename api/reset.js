@@ -1,7 +1,7 @@
 import { adminError } from './_admin.js'
 import { deviceRef } from './_firebase.js'
 
-/** Menghapus permanen seluruh riwayat pemilahan alat. Memerlukan PILAH_ADMIN_PASSWORD. */
+/** Menghapus permanen seluruh riwayat pemilahan alat. Memerlukan login admin. */
 export default {
   async fetch(request) {
     const reply = (body, status = 200) =>

@@ -17,7 +17,7 @@ function parseCommand(body, now) {
   }
 }
 
-/** Menyimpan perintah untuk alat. ESP32 mengambilnya saat mengirim telemetri. Memerlukan PILAH_ADMIN_PASSWORD. */
+/** Menyimpan perintah untuk alat. ESP32 mengambilnya saat mengirim telemetri. Memerlukan login admin. */
 export default {
   async fetch(request) {
     const reply = (body, status = 200) =>

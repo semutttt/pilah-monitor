@@ -28,7 +28,7 @@ function parseSettings(body) {
   return settings
 }
 
-/** Pengaturan bersama untuk semua peramban. Siapa pun dapat membaca; menyimpan memerlukan PILAH_ADMIN_PASSWORD. */
+/** Pengaturan bersama untuk semua peramban. Siapa pun dapat membaca; menyimpan memerlukan login admin. */
 export default {
   async fetch(request) {
     const reply = (body, status = 200) =>
