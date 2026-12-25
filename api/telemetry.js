@@ -1,10 +1,13 @@
 import { activeControl, encodeControl } from './_control.js'
 import { deviceRef } from './_firebase.js'
+import { noticeUpdates, offlineNotice } from './_notices.js'
 
 /** Sama dengan JARAK_DETEKSI_CM pada kode Arduino Nano: jarak 1-15 cm berarti Nano memilah sampah. */
 const JARAK_DETEKSI_CM = 15
 /** Batas jumlah pemilahan dalam satu respons. */
 const MAX_SORTS = 10000
+/** Batas jumlah notifikasi dalam satu respons. */
+const MAX_NOTICES = 50
 
 const isFiniteNumber = (val) => typeof val === 'number' && Number.isFinite(val)
 
@@ -68,15 +71,28 @@ export default {
 
       if (request.method === 'GET') {
         // ?since=<timestamp> menyertakan pemilahan sejak waktu itu; since=0 berarti seluruh riwayat
-        const since = new URL(request.url, 'http://localhost').searchParams.get('since')
-        if (since !== null && !/^\d{1,13}$/.test(since)) return reply({ error: 'since tidak valid' }, 400)
-        const [latest, resetAt, control, sorts] = await Promise.all([
+        // ?notices=<timestamp> menyertakan notifikasi sejak waktu itu
+        const query = new URL(request.url, 'http://localhost').searchParams
+        const since = query.get('since')
+        const noticesSince = query.get('notices')
+        for (const [name, value] of [['since', since], ['notices', noticesSince]]) {
+          if (value !== null && !/^\d{1,13}$/.test(value)) return reply({ error: `${name} tidak valid` }, 400)
+        }
+        const newest = (name, from, limit) => from === null ? null
+          : device.child(name).orderByKey().startAt(from.padStart(13, '0')).limitToLast(limit).get()
+        const [latest, resetAt, control, sorts, notices] = await Promise.all([
           device.child('latest').get(),
           device.child('resetAt').get(),
           device.child('control').get(),
-          since === null ? null : device.child('sorts').orderByKey().startAt(since.padStart(13, '0')).limitToLast(MAX_SORTS).get(),
+          newest('sorts', since, MAX_SORTS),
+          newest('notices', noticesSince, MAX_NOTICES),
         ])
-        return reply({ reading: latest.val(), resetAt: resetAt.val() ?? 0, control: activeControl(control.val()), ...(sorts && { sorts: Object.values(sorts.val() ?? {}) }) })
+        const offline = offlineNotice(latest.val())
+        return reply({
+          reading: latest.val(), resetAt: resetAt.val() ?? 0, control: activeControl(control.val()),
+          ...(sorts && { sorts: Object.values(sorts.val() ?? {}) }),
+          ...(notices && { notices: [...Object.values(notices.val() ?? {}), ...(offline ? [offline] : [])] }),
+        })
       }
 
       // Dalam mode otomatis Nano selalu memilah saat sampah berjarak 1-15 cm, jadi bacaan seperti itu dicatat sebagai satu pemilahan
@@ -88,6 +104,13 @@ export default {
           if (value !== undefined) sort[key] = value
         }
         update[`sorts/${reading.timestamp}`] = sort
+      }
+      // Gagal menyusun notifikasi juga tidak boleh menggagalkan kiriman
+      try {
+        const [previous, alerts, shared] = await Promise.all(['latest', 'alerts', 'settings'].map(async (name) => (await device.child(name).get()).val()))
+        Object.assign(update, noticeUpdates({ reading, previous, alerts, settings: shared?.settings }))
+      } catch (error) {
+        console.error('Notifikasi gagal disusun:', error)
       }
       // Gagal membaca perintah tidak boleh menggagalkan kiriman, karena ESP32 akan mengirim ulang pemilahan yang sama
       const [perintah] = await Promise.all([
