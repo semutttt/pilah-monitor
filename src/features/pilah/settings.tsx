@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { useTheme } from '@/context/theme-provider'
 import { useFestive, type FestiveChoice } from './festive'
 import { PageHeading, Panel, Select } from './shared'
@@ -18,14 +19,12 @@ function Numeric({ label, value, min, max, onChange }: { label: string; value: s
 const numericKeys = ['threshold', 'dry', 'wet', 'depthOrganic', 'depthInorganic', 'warningLevel'] as const
 type NumericKey = (typeof numericKeys)[number]
 
-const shareMessages: Record<Exclude<ShareResult, 'shared'>, string> = {
-  'wrong-password': 'Kata sandi admin salah. Pengaturan hanya tersimpan di perangkat ini.',
+const shareMessages: Record<Exclude<ShareResult, 'shared' | 'signed-out'>, string> = {
   'not-configured': 'PILAH_ADMIN_PASSWORD belum diatur di Vercel. Pengaturan hanya tersimpan di perangkat ini.',
   failed: 'Server tidak dapat dihubungi. Pengaturan hanya tersimpan di perangkat ini.',
 }
 
-const resetMessages: Record<Exclude<ResetResult, 'reset'>, string> = {
-  'wrong-password': 'Kata sandi admin salah. Tidak ada data yang dihapus.',
+const resetMessages: Record<Exclude<ResetResult, 'reset' | 'signed-out'>, string> = {
   'not-configured': 'PILAH_ADMIN_PASSWORD belum diatur di Vercel. Tidak ada data yang dihapus.',
   failed: 'Reset belum dapat dipastikan karena server tidak merespons. Periksa Riwayat Pemilahan, lalu coba lagi.',
 }
@@ -35,13 +34,11 @@ function ResetPanel() {
   const total = usePilah((state) => activeHistory(state).length)
   const { reset, resetDevice } = usePilah.getState()
   const [open, setOpen] = useState(false)
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const toggle = (next: boolean) => {
     if (busy) return
     setOpen(next)
-    setPassword('')
     setError('')
   }
   const confirm = async () => {
@@ -53,14 +50,14 @@ function ResetPanel() {
     }
     setBusy(true)
     setError('')
-    const result = await resetDevice(password)
+    const result = await resetDevice()
     setBusy(false)
+    if (result === 'signed-out') return
     if (result !== 'reset') {
       setError(resetMessages[result])
       return
     }
     setOpen(false)
-    setPassword('')
     toast.success('Data pemilahan direset di semua perangkat')
   }
   return <Panel title='Reset Data' subtitle={real
@@ -69,16 +66,13 @@ function ResetPanel() {
     <p className='text-sm leading-relaxed text-muted-foreground'>Data yang dihapus tidak dapat dikembalikan. <Link to='/riwayat' className='font-semibold underline underline-offset-4'>Unduh Excel di Riwayat Pemilahan</Link> dulu jika masih diperlukan. Pengaturan tidak berubah.</p>
     <Button type='button' variant='destructive' className='min-h-11 w-fit' onClick={() => toggle(true)}><RotateCcw size={17}/>Reset Data</Button>
     <ConfirmDialog
-      open={open} onOpenChange={toggle} destructive isLoading={busy} disabled={real && !password}
+      open={open} onOpenChange={toggle} destructive isLoading={busy}
       title={real ? 'Hapus semua data pemilahan?' : 'Reset data simulasi?'}
       desc={`${total.toLocaleString('id-ID')} catatan pemilahan ${real ? 'akan dihapus permanen di semua perangkat' : 'simulasi akan dihapus dari perangkat ini'}.`}
       cancelBtnText='Batal' confirmText={busy ? 'Menghapus…' : 'Hapus Data'}
-      {...(real ? { form: 'reset-data' } : { handleConfirm: () => void confirm() })}
+      handleConfirm={() => void confirm()}
     >
-      {real && <form id='reset-data' className='space-y-3' onSubmit={(event) => { event.preventDefault(); void confirm() }}>
-        <label className='block space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin</span><Input required autoFocus type='password' autoComplete='current-password' value={password} onChange={(event) => setPassword(event.target.value)} className='min-h-11 w-full'/></label>
-        {error && <p role='alert' className='tone-red rounded-lg px-4 py-3 text-sm'>{error}</p>}
-      </form>}
+      {error && <p role='alert' className='tone-red rounded-lg px-4 py-3 text-sm'>{error}</p>}
     </ConfirmDialog>
   </Panel>
 }
@@ -91,7 +85,7 @@ export function SettingsPage() {
 
 function SettingsForm() {
   const { settings, saveSettings, shareSettings } = usePilah()
-  const [password, setPassword] = useState('')
+  const [shareAll, setShareAll] = useState(true)
   const [saving, setSaving] = useState(false)
   const { theme, setTheme } = useTheme()
   const { choice: festive, setChoice: setFestive } = useFestive()
@@ -115,13 +109,14 @@ function SettingsForm() {
     const next = { ...values, ...profile, appName, operator }
     saveSettings(next)
     setError('')
-    if (!password) {
+    if (!shareAll) {
       toast.success('Pengaturan disimpan di perangkat ini')
       return
     }
     setSaving(true)
-    const result = await shareSettings({ ...next, festive }, password)
+    const result = await shareSettings({ ...next, festive })
     setSaving(false)
+    if (result === 'signed-out') return
     if (result === 'shared') toast.success('Pengaturan diterapkan ke semua perangkat')
     else setError(shareMessages[result])
   }
@@ -159,8 +154,10 @@ function SettingsForm() {
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Nama aplikasi</span><Input required maxLength={38} value={profile.appName} onChange={(event) => setProfile((previous) => ({ ...previous, appName: event.target.value }))} className='min-h-11 w-full'/></label>
           <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Nama operator</span><Input required maxLength={38} value={profile.operator} onChange={(event) => setProfile((previous) => ({ ...previous, operator: event.target.value }))} className='min-h-11 w-full'/></label>
         </Panel>
-        <Panel title='Terapkan ke Semua Perangkat' subtitle='Termasuk Efek Natal. Tanpa kata sandi, pengaturan hanya tersimpan di perangkat ini.'>
-          <label className='min-w-0 space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin (opsional)</span><Input type='password' autoComplete='current-password' value={password} onChange={(event) => setPassword(event.target.value)} className='min-h-11 w-full'/></label>
+        <Panel title='Terapkan ke Semua Perangkat' subtitle='Termasuk Efek Natal dan tampilan tamu. Matikan untuk mencoba pengaturan, misalnya mode Simulasi, hanya di perangkat ini.'>
+          <label className='flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-lg border border-border px-3 text-sm font-medium'>
+            <span>Simpan untuk semua perangkat</span><Switch aria-label='Simpan untuk semua perangkat' checked={shareAll} onCheckedChange={setShareAll} className='shrink-0 cursor-pointer'/>
+          </label>
         </Panel>
       </div>
       {error && <p role='alert' className='tone-red rounded-lg px-4 py-3 text-sm'>{error}</p>}

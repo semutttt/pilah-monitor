@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, Cpu, Droplets, Gauge, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -310,7 +309,6 @@ function SimulatedControl() {
 }
 
 const controlFailures = {
-  'wrong-password': 'Kata sandi admin salah. Perintah tidak dikirim.',
   'not-configured': 'PILAH_ADMIN_PASSWORD belum dipasang di Vercel, jadi alat belum bisa dikendalikan.',
   failed: 'Perintah gagal dikirim. Periksa koneksi internet, lalu coba lagi.',
 } as const
@@ -320,7 +318,7 @@ const RESPONSE_TIMEOUT_MS = 25000
 const SLIDER_DELAY_MS = 400
 
 function DeviceControl() {
-  const { realTelemetry, realOnline, realReported, deviceControl, adminPassword, controlDevice, setAdminPassword } = usePilah()
+  const { realTelemetry, realOnline, realReported, deviceControl, controlDevice } = usePilah()
   const [busy, setBusy] = useState(false)
   const [draftAngle, setDraftAngle] = useState<number | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -335,15 +333,16 @@ function DeviceControl() {
     && telemetry.automatic === deviceControl.automatic && (deviceControl.automatic || telemetry.angle === deviceControl.angle))
   const waiting = supported && !followed
   const overdue = waiting && telemetry.timestamp - deviceControl!.updatedAt > RESPONSE_TIMEOUT_MS
-  const enabled = supported && Boolean(adminPassword) && !busy
+  const enabled = supported && !busy
   const servoEnabled = enabled && !automatic
 
   const send = async (command: ControlCommand) => {
     window.clearTimeout(timer.current)
     setBusy(true)
-    const result = await controlDevice(command, adminPassword)
+    const result = await controlDevice(command)
     setBusy(false)
     setDraftAngle(null)
+    if (result === 'signed-out') return
     if (result !== 'sent') toast.error(controlFailures[result])
     else if (command.type === 'restart') toast.success('Perintah terkirim. Alat mulai ulang dalam beberapa detik.')
   }
@@ -356,8 +355,7 @@ function DeviceControl() {
     : !supported ? 'Alat terhubung, tetapi kodenya belum mendukung kendali dari web. Unggah kode ESP32 dan Nano terbaru.'
       : overdue ? 'Alat belum mengikuti perintah. Periksa kabel GPIO17 ESP32 → LV3/HV3 → D2 Nano.'
         : waiting ? 'Menunggu alat menjalankan perintah…'
-          : !adminPassword ? 'Alat siap. Isi kata sandi admin di bawah untuk mengaktifkan tombol.'
-            : automatic ? 'Alat memilah sendiri.' : 'Alat mengikuti kendali manual dan tidak memilah sendiri.'
+          : automatic ? 'Alat memilah sendiri.' : 'Alat mengikuti kendali manual dan tidak memilah sendiri.'
 
   return <section className='grid min-w-0 gap-4 md:grid-cols-2'>
     <Panel title='Mode Operasi' subtitle='Pilih manual untuk mengubah posisi servo secara langsung. Mode kembali otomatis setelah 10 menit tanpa perintah.' action={<Status good={supported} positive='Siap dikendalikan' negative={telemetry ? 'Kode alat lama' : 'Koneksi diperlukan'}/>}>
@@ -379,9 +377,6 @@ function DeviceControl() {
       <ConfirmAction title='Mulai ulang alat?' description='Servo kembali ke tengah, mode kembali otomatis, dan koneksi terputus sebentar.' onConfirm={() => void send({ type: 'restart' })}>
         <Button variant='outline' className='min-h-11 self-start' disabled={!enabled}><RotateCcw size={16}/>Reset Sistem</Button>
       </ConfirmAction>
-    </Panel>
-    <Panel title='Kata Sandi Admin' subtitle='Diperlukan agar hanya kamu yang bisa menggerakkan alat. Isi sekali sampai halaman dimuat ulang.'>
-      <label className='block space-y-1.5 text-sm font-semibold'><span className='block'>Kata sandi admin</span><Input type='password' autoComplete='current-password' value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} className='min-h-11 w-full'/></label>
     </Panel>
   </section>
 }

@@ -79,8 +79,8 @@ describe('pencatatan perangkat fisik', () => {
 
   it('hanya mengosongkan riwayat jika server menerima reset', async () => {
     await sync([sort(80)])
-    const reset = () => usePilah.getState().resetDevice('rahasia')
-    respond({}, 401); expect(await reset()).toBe('wrong-password')
+    const reset = () => usePilah.getState().resetDevice()
+    respond({}, 401); expect(await reset()).toBe('signed-out')
     respond({}, 503); expect(await reset()).toBe('not-configured')
     respond({}, 500); expect(await reset()).toBe('failed')
     expect(usePilah.getState().realHistory).toHaveLength(1)
@@ -128,21 +128,21 @@ describe('pencatatan perangkat fisik', () => {
   })
 
   it('membedakan hasil penyimpanan pengaturan bersama', async () => {
-    const share = () => usePilah.getState().shareSettings(usePilah.getState().settings, 'rahasia é')
-    respond({}, 401); expect(await share()).toBe('wrong-password')
+    const share = () => usePilah.getState().shareSettings(usePilah.getState().settings)
+    respond({}, 401); expect(await share()).toBe('signed-out')
     respond({}, 503); expect(await share()).toBe('not-configured')
     const mock = respond({ shared: { updatedAt: 200 } }); expect(await share()).toBe('shared')
-    expect(mock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer rahasia%20%C3%A9' })
+    expect(mock.mock.calls[0][1]).toMatchObject({ method: 'PUT', body: JSON.stringify(usePilah.getState().settings) })
     expect(usePilah.getState().settingsVersion).toBe(200)
   })
 
   it('mengirim perintah ke alat dan mengabaikan keadaan yang lebih lama', async () => {
-    const send = () => usePilah.getState().controlDevice({ type: 'servo', angle: 120 }, 'rahasia é')
-    respond({}, 401); expect(await send()).toBe('wrong-password')
+    const send = () => usePilah.getState().controlDevice({ type: 'servo', angle: 120 })
+    respond({}, 401); expect(await send()).toBe('signed-out')
     respond({}, 503); expect(await send()).toBe('not-configured')
     const control = { automatic: false, angle: 120, updatedAt: 500, restartAt: 0 }
     const mock = respond({ control }); expect(await send()).toBe('sent')
-    expect(mock.mock.calls[0][1]).toMatchObject({ body: '{"type":"servo","angle":120}', headers: { Authorization: 'Bearer rahasia%20%C3%A9' } })
+    expect(mock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: '{"type":"servo","angle":120}' })
     respond({ reading: null, sorts: [], control: { ...control, automatic: true, angle: 90, updatedAt: 400 } })
     await usePilah.getState().syncRealTelemetry()
     expect(usePilah.getState().deviceControl).toEqual(control)

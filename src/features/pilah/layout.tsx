@@ -1,7 +1,8 @@
 import { useEffect, type CSSProperties } from 'react'
-import { Link, Outlet, useRouterState } from '@tanstack/react-router'
+import { toast } from 'sonner'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
-  Activity, Bell, ChevronRight, CircleHelp, Cpu, FlaskConical, History, LayoutDashboard, Menu,
+  Activity, Bell, ChevronRight, CircleHelp, Cpu, FlaskConical, History, LayoutDashboard, LogIn, LogOut, Menu,
   Moon, Recycle, Settings2, SlidersHorizontal, Sun, ChartNoAxesCombined, X,
 } from 'lucide-react'
 import {
@@ -10,6 +11,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/context/theme-provider'
+import { canOpen, logout, useAccess } from './access'
 import { festiveActive, useFestive } from './festive'
 import { FestiveLights, SantaHat, Snowfall } from './festive-effects'
 import { usePilah } from './service'
@@ -35,14 +37,30 @@ const groups = [
   ] },
 ] as const
 
+const accountButton = 'h-11 cursor-pointer gap-2.5 rounded-lg px-2.5 text-[#cee0d4] hover:bg-[#224635] hover:text-white group-data-[collapsible=icon]:!size-10'
+const modePill = 'mode-pill hidden min-h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold sm:inline-flex'
+
 function Workspace({ festive }: { festive: boolean }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname.replace(/\/$/, '') || '/' })
   const current = groups.flatMap(({ pages }) => [...pages]).find(({ to }) => to === pathname)
   const { setOpenMobile, toggleSidebar, isMobile } = useSidebar()
   const { resolvedTheme, setTheme } = useTheme()
   const { settings, running, speed, notices, storageError, realOnline, realTelemetry, syncRealTelemetry, syncSettings } = usePilah()
+  const role = useAccess((state) => state.role)
+  const admin = role === 'admin'
+  const navigate = useNavigate()
+  const visibleGroups = groups
+    .map(({ label, pages }) => ({ label, pages: pages.filter(({ to }) => canOpen(role, to)) }))
+    .filter(({ pages }) => pages.length)
+  const signOut = async () => {
+    if (!await logout()) toast.error('Belum bisa keluar karena server tidak merespons. Coba lagi.')
+  }
   const unread = settings.mode === 'simulation' ? notices.filter((notice) => !notice.read).length : 0
   const operator = settings.operator.trim().slice(0, 2).toUpperCase() || 'OP'
+
+  useEffect(() => {
+    if (!role) void navigate({ to: '/login' })
+  }, [role, navigate])
 
   useEffect(() => {
     void syncSettings()
@@ -65,6 +83,8 @@ function Workspace({ festive }: { festive: boolean }) {
     return () => window.clearInterval(timer)
   }, [running, settings.mode, speed])
 
+  const modeLabel = <><span className='size-[7px] rounded-full bg-current' aria-hidden='true'/>{settings.mode === 'simulation' ? 'Mode Simulasi' : 'Mode Perangkat Fisik'}</>
+
   return <>
     {festive && <Snowfall dark={resolvedTheme === 'dark'}/>}
     <a href='#pilah-main' className='sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-card focus:p-3'>Ke konten utama</a>
@@ -83,7 +103,7 @@ function Workspace({ festive }: { festive: boolean }) {
       </SidebarHeader>
       <SidebarContent className='gap-2 px-3.5 pt-4 group-data-[collapsible=icon]:px-2'>
         <nav aria-label='Navigasi utama'>
-          {groups.map(({ label, pages }) => <SidebarGroup key={label} className='mb-3 p-0'>
+          {visibleGroups.map(({ label, pages }) => <SidebarGroup key={label} className='mb-3 p-0'>
             <SidebarGroupLabel className='h-7 px-2.5 text-[11px] font-bold tracking-[.13em] text-[#adc6b8] uppercase'>{label}</SidebarGroupLabel>
             <SidebarMenu className='gap-0.5'>
               {pages.map(({ to, title, icon: Icon }) => <SidebarMenuItem key={to}>
@@ -98,14 +118,21 @@ function Workspace({ festive }: { festive: boolean }) {
           </SidebarGroup>)}
         </nav>
       </SidebarContent>
-      <SidebarFooter className='px-4 py-4 group-data-[collapsible=icon]:hidden'>
-        <div className='flex items-center gap-3 rounded-[11px] border border-[#385b49] bg-[#193728] px-3 py-3'>
+      <SidebarFooter className='gap-3 px-4 py-4 group-data-[collapsible=icon]:px-2'>
+        <div className='flex items-center gap-3 rounded-[11px] border border-[#385b49] bg-[#193728] px-3 py-3 group-data-[collapsible=icon]:hidden'>
           <span className='flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#284d37] text-[#b9ecac]'><Cpu size={17}/></span>
           <div className='min-w-0 space-y-0.5'>
             <p className='truncate text-xs font-semibold tracking-wide text-[#edf7ee]'>PILAH-001</p>
             <p className='text-xs text-[#a9c5b5]'>{settings.mode === 'simulation' ? 'Perangkat virtual' : 'Mode perangkat fisik'}</p>
           </div>
         </div>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            {admin
+              ? <SidebarMenuButton tooltip='Keluar' onClick={() => void signOut()} className={accountButton}><LogOut className='!size-[17px]' strokeWidth={1.9}/><span>Keluar</span></SidebarMenuButton>
+              : <SidebarMenuButton asChild tooltip='Login Admin' className={accountButton}><Link to='/login' onClick={() => setOpenMobile(false)}><LogIn className='!size-[17px]' strokeWidth={1.9}/><span>Login Admin</span></Link></SidebarMenuButton>}
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
     <SidebarInset className='min-w-0 bg-background'>
@@ -118,16 +145,16 @@ function Workspace({ festive }: { festive: boolean }) {
           <span className='min-w-0 truncate text-sm font-semibold text-foreground'>{current?.title ?? 'Pilah Monitor'}</span>
         </div>
         <div className='flex shrink-0 items-center gap-0.5 sm:gap-2'>
-          <Link to='/simulasi' className='mode-pill hidden min-h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold sm:inline-flex'>
-            <span className='size-[7px] rounded-full bg-current' aria-hidden='true'/>{settings.mode === 'simulation' ? 'Mode Simulasi' : 'Mode Perangkat Fisik'}
-          </Link>
+          {admin ? <Link to='/simulasi' className={modePill}>{modeLabel}</Link> : <span className={modePill}>{modeLabel}</span>}
           <Button asChild variant='ghost' size='icon' className='relative size-11 text-muted-foreground'><Link to='/notifikasi' aria-label={`Notifikasi, ${unread} belum dibaca`}>
             <Bell size={19}/>{unread > 0 && <span className='absolute top-2.5 right-2.5 size-2 rounded-full bg-emerald-600 ring-2 ring-card'/>}
           </Link></Button>
           <Button variant='ghost' size='icon' className='size-11 text-muted-foreground' aria-label={resolvedTheme === 'dark' ? 'Aktifkan tema terang' : 'Aktifkan tema gelap'} onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
             {resolvedTheme === 'dark' ? <Sun size={19}/> : <Moon size={19}/>}
           </Button>
-          <Link to='/pengaturan' aria-label='Pengaturan profil' className='grid size-10 place-items-center rounded-full bg-[#dcece0] text-xs font-bold text-[#27513a] sm:ml-1'>{operator}</Link>
+          {admin
+            ? <Link to='/pengaturan' aria-label='Pengaturan profil' className='grid size-10 place-items-center rounded-full bg-[#dcece0] text-xs font-bold text-[#27513a] sm:ml-1'>{operator}</Link>
+            : <Link to='/login' aria-label='Mode tamu, login sebagai admin' className='flex h-10 min-w-10 items-center justify-center gap-2 rounded-full bg-[#dcece0] px-3 text-xs font-bold text-[#27513a] sm:ml-1'><LogIn size={16}/><span className='hidden sm:inline'>Tamu</span></Link>}
         </div>
         {festive && <FestiveLights/>}
       </header>

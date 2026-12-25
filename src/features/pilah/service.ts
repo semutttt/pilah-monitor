@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { expireSession } from './access'
 import { useFestive, type FestiveChoice } from './festive'
 
 export type Waste = 'organic' | 'inorganic' | 'unknown'
@@ -172,7 +173,7 @@ export function classify(telemetry: Telemetry, settings: Settings): Waste {
   return calibrated >= settings.threshold ? 'organic' : 'inorganic'
 }
 
-type AdminFailure = 'wrong-password' | 'not-configured' | 'failed'
+type AdminFailure = 'signed-out' | 'not-configured' | 'failed'
 export type ShareResult = 'shared' | AdminFailure
 export type ResetResult = 'reset' | AdminFailure
 export type ControlResult = 'sent' | AdminFailure
@@ -193,8 +194,6 @@ type State = {
   resetAt: number
   /** Perintah terakhir untuk alat, atau null jika belum pernah ada. */
   deviceControl: DeviceControl | null
-  /** Hanya disimpan di memori, sampai halaman dimuat ulang. */
-  adminPassword: string
   /** Waktu pengaturan bersama yang terakhir diterapkan di peramban ini. */
   settingsVersion: number
   notices: Notice[]
@@ -203,7 +202,7 @@ type State = {
   storageError: boolean
   syncRealTelemetry: () => Promise<void>
   syncSettings: () => Promise<void>
-  shareSettings: (settings: SharedSettings, password: string) => Promise<ShareResult>
+  shareSettings: (settings: SharedSettings) => Promise<ShareResult>
   command: (command: DeviceCommand) => boolean
   setRunning: (running: boolean) => void
   setSpeed: (speed: number) => void
@@ -211,10 +210,9 @@ type State = {
   updateNotices: (update: (previous: Notice[]) => Notice[]) => void
   reset: () => void
   /** Menghapus riwayat alat di Firebase, sehingga ikut kosong di semua peramban. */
-  resetDevice: (password: string) => Promise<ResetResult>
+  resetDevice: () => Promise<ResetResult>
   /** Mengirim perintah ke alat asli. Alat menjalankannya beberapa detik kemudian. */
-  controlDevice: (command: ControlCommand, password: string) => Promise<ControlResult>
-  setAdminPassword: (adminPassword: string) => void
+  controlDevice: (command: ControlCommand) => Promise<ControlResult>
 }
 type Persistent = Pick<State, 'settings' | 'settingsVersion' | 'telemetry' | 'history' | 'notices' | 'speed'>
 function persist(update: Partial<Persistent>) {
@@ -462,6 +460,25 @@ const realDeviceAdapter: DeviceAdapter = {
 }
 export const deviceService = (mode: Mode): DeviceAdapter => mode === 'simulation' ? simulationAdapter : realDeviceAdapter
 
+/** Mengirim perubahan yang hanya diterima API dari admin yang sudah login. */
+async function adminRequest<T extends object>(url: string, method: 'PUT' | 'POST', body?: object): Promise<T | AdminFailure> {
+  try {
+    const response = await fetch(url, {
+      method,
+      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    })
+    if (response.status === 401) {
+      expireSession()
+      return 'signed-out'
+    }
+    if (response.status === 503) return 'not-configured'
+    if (!response.ok) return 'failed'
+    return await response.json() as T
+  } catch {
+    return 'failed'
+  }
+}
+
 /** Permintaan berikutnya mundur sedikit agar pemilahan yang terlambat tersimpan tidak terlewat. */
 const SYNC_OVERLAP_MS = 60000
 let realSyncInFlight = false
@@ -479,7 +496,6 @@ export const usePilah = create<State>((set, get) => ({
   deviceSorts: [],
   resetAt: 0,
   deviceControl: null,
-  adminPassword: '',
   notices: load('notices', noticesSeed),
   speed: load('speed', 2500),
   running: false,
@@ -537,22 +553,12 @@ export const usePilah = create<State>((set, get) => ({
       // Pengaturan di peramban tetap dipakai sampai API dapat dihubungi
     }
   },
-  shareSettings: async (settings, password) => {
-    try {
-      const response = await fetch(SETTINGS_API_URL, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${encodeURIComponent(password)}` },
-        body: JSON.stringify(settings),
-      })
-      if (response.status === 401) return 'wrong-password'
-      if (response.status === 503) return 'not-configured'
-      if (!response.ok) return 'failed'
-      const { shared } = await response.json() as { shared: { updatedAt: number } }
-      set({ settingsVersion: shared.updatedAt, ...(!persist({ settingsVersion: shared.updatedAt }) && { storageError: true }) })
-      return 'shared'
-    } catch {
-      return 'failed'
-    }
+  shareSettings: async (settings) => {
+    const result = await adminRequest<{ shared: { updatedAt: number } }>(SETTINGS_API_URL, 'PUT', settings)
+    if (typeof result === 'string') return result
+    const settingsVersion = result.shared.updatedAt
+    set({ settingsVersion, ...(!persist({ settingsVersion }) && { storageError: true }) })
+    return 'shared'
   },
   updateNotices: (update) => set((state) => {
     const notices = update(state.notices)
@@ -563,40 +569,18 @@ export const usePilah = create<State>((set, get) => ({
     const update = { telemetry: openTelemetry(0, 0), history: [], notices: [], speed: 2500 }
     set({ ...update, running: false, storageError: !persist(update) })
   },
-  resetDevice: async (password) => {
-    try {
-      const response = await fetch(RESET_API_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${encodeURIComponent(password)}` },
-      })
-      if (response.status === 401) return 'wrong-password'
-      if (response.status === 503) return 'not-configured'
-      if (!response.ok) return 'failed'
-      const { resetAt } = await response.json() as { resetAt: number }
-      set((state) => applyReset(state, resetAt))
-      return 'reset'
-    } catch {
-      return 'failed'
-    }
+  resetDevice: async () => {
+    const result = await adminRequest<{ resetAt: number }>(RESET_API_URL, 'POST')
+    if (typeof result === 'string') return result
+    set((state) => applyReset(state, result.resetAt))
+    return 'reset'
   },
-  controlDevice: async (command, password) => {
-    try {
-      const response = await fetch(CONTROL_API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${encodeURIComponent(password)}` },
-        body: JSON.stringify(command),
-      })
-      if (response.status === 401) return 'wrong-password'
-      if (response.status === 503) return 'not-configured'
-      if (!response.ok) return 'failed'
-      const { control } = await response.json() as { control: DeviceControl }
-      set((state) => ({ deviceControl: newerControl(state.deviceControl, control) }))
-      return 'sent'
-    } catch {
-      return 'failed'
-    }
+  controlDevice: async (command) => {
+    const result = await adminRequest<{ control: DeviceControl }>(CONTROL_API_URL, 'POST', command)
+    if (typeof result === 'string') return result
+    set((state) => ({ deviceControl: newerControl(state.deviceControl, result.control) }))
+    return 'sent'
   },
-  setAdminPassword: (adminPassword) => set({ adminPassword }),
 }))
 
 /** Riwayat untuk mode yang sedang aktif. */
