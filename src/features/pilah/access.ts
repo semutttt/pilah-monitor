@@ -26,7 +26,9 @@ export const useAccess = create<{
   role: Role | null
   /** Baru saja masuk, dan sambutan masih tampil. */
   entering: boolean
-}>(() => ({ role: savedRole(), entering: false }))
+  /** Baru saja keluar, dan salam perpisahan masih tampil. */
+  leaving: boolean
+}>(() => ({ role: savedRole(), entering: false, leaving: false }))
 
 /** Peran admin dari penyimpanan peramban harus dipastikan ke server sekali setiap halaman dimuat. */
 let verified = false
@@ -81,11 +83,15 @@ export async function login(username: string, password: string): Promise<LoginRe
   }
 }
 
-/** Mengembalikan false jika server tidak dapat dihubungi, karena sesi di sana masih berlaku. */
-export async function logout() {
+/**
+ * Mengembalikan false jika server tidak dapat dihubungi, karena sesi di sana masih berlaku.
+ * `farewell` ditunggu setelah sesi ditutup, agar halaman tertutup animasi sebelum berganti.
+ */
+export async function logout(farewell?: () => Promise<void>) {
   try {
     const response = await fetch(SESSION_API_URL, { method: 'DELETE' })
     if (!response.ok) return false
+    await farewell?.()
     setRole(null)
     return true
   } catch {

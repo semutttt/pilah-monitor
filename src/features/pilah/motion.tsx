@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Leaf, Milk, Recycle } from 'lucide-react'
+import { useRouterState } from '@tanstack/react-router'
+import { Leaf, LogOut, Milk, Recycle } from 'lucide-react'
 import { useAccess } from './access'
 import { number } from './service'
 import './motion.css'
 
 const WELCOME_MS = 1700
+/** Batas menunggu layar tertutup, misalnya jika tab disembunyikan dan animasinya tidak berjalan. */
+const FAREWELL_COVER_LIMIT_MS = 2000
+const FAREWELL_MS = 1300
 const COUNT_MS = 1000
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -35,6 +39,53 @@ export function Welcome({ admin }: { admin: boolean }) {
     <p className='welcome-title'>Selamat datang{admin ? ', Admin' : ''}</p>
     <p className='welcome-text'>{admin ? 'Menyiapkan kendali dan data alat…' : 'Menyiapkan data pemantauan…'}</p>
     <span aria-hidden='true' className='welcome-bar'/>
+  </div>
+}
+
+let onCovered: (() => void) | undefined
+
+/** Menutup layar dengan salam perpisahan. Selesai saat halaman di bawahnya sudah tidak terlihat. */
+export async function farewell() {
+  if (reducedMotion()) return
+  await new Promise<void>((resolve) => {
+    onCovered = resolve
+    window.setTimeout(resolve, FAREWELL_COVER_LIMIT_MS)
+    useAccess.setState({ leaving: true })
+  })
+}
+
+/** Salam setelah keluar akun. Dipasang di luar halaman agar tetap tampil saat berpindah ke halaman login. */
+export function Farewell() {
+  const leaving = useAccess((state) => state.leaving)
+  const ready = useRouterState({ select: (state) => state.status === 'idle' && state.location.pathname.startsWith('/login') })
+  const [opening, setOpening] = useState(false)
+
+  useEffect(() => {
+    if (!leaving || !ready) return
+    const timer = window.setTimeout(() => setOpening(true), FAREWELL_MS)
+    return () => window.clearTimeout(timer)
+  }, [leaving, ready])
+
+  if (!leaving) return null
+  return <div
+    role='status' className={`welcome farewell${opening ? ' welcome-leave' : ''}`}
+    onClick={() => { if (ready) setOpening(true) }}
+    onAnimationEnd={(event) => {
+      if (event.animationName === 'farewell-cover') onCovered?.()
+      if (event.animationName !== 'welcome-leave') return
+      setOpening(false)
+      useAccess.setState({ leaving: false })
+    }}
+  >
+    <div aria-hidden='true' className='welcome-art'>
+      <span className='welcome-ring'/><span className='welcome-ring welcome-ring-late'/>
+      <span className='welcome-orbit'><Leaf size={24}/></span>
+      <span className='welcome-orbit welcome-orbit-opposite'><Milk size={24}/></span>
+      <span className='welcome-logo'><Recycle size={54} strokeWidth={2}/></span>
+      <span className='farewell-badge'><LogOut size={18} strokeWidth={2.4}/></span>
+    </div>
+    <p className='welcome-title'>Sampai jumpa, Admin</p>
+    <p className='welcome-text'>Anda sudah keluar dari akun.</p>
   </div>
 }
 

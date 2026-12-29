@@ -55,4 +55,14 @@ describe('akses admin dan tamu', () => {
     respond({ admin: false }); expect(await logout()).toBe(true)
     expect(useAccess.getState().role).toBeNull()
   })
+
+  it('menampilkan salam perpisahan hanya jika berhasil keluar, sebelum halaman berganti', async () => {
+    respond({ admin: true }); await login('admin', 'x')
+    const farewell = vi.fn(async () => { expect(useAccess.getState().role).toBe('admin') })
+    respond({}, 500); expect(await logout(farewell)).toBe(false)
+    expect(farewell).not.toHaveBeenCalled()
+    respond({ admin: false }); expect(await logout(farewell)).toBe(true)
+    expect(farewell).toHaveBeenCalledTimes(1)
+    expect(useAccess.getState().role).toBeNull()
+  })
 })

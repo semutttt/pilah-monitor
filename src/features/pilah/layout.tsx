@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
@@ -14,7 +14,7 @@ import { useTheme } from '@/context/theme-provider'
 import { canOpen, logout, useAccess } from './access'
 import { festiveActive, useFestive } from './festive'
 import { FestiveLights, SantaHat, Snowfall } from './festive-effects'
-import { Welcome } from './motion'
+import { Welcome, farewell } from './motion'
 import { activeNotices, usePilah } from './service'
 
 const groups = [
@@ -57,8 +57,12 @@ function Workspace({ festive }: { festive: boolean }) {
   const visibleGroups = groups
     .map(({ label, pages }) => ({ label, pages: pages.filter(({ to }) => canOpen(role, to)) }))
     .filter(({ pages }) => pages.length)
+  const [signingOut, setSigningOut] = useState(false)
   const signOut = async () => {
-    if (!await logout()) toast.error('Belum bisa keluar karena server tidak merespons. Coba lagi.')
+    setSigningOut(true)
+    const done = await logout(farewell)
+    setSigningOut(false)
+    if (!done) toast.error('Belum bisa keluar karena server tidak merespons. Coba lagi.')
   }
   const unread = usePilah(activeNotices).filter((notice) => !notice.read).length
   const operator = settings.operator.trim().slice(0, 2).toUpperCase() || 'OP'
@@ -151,7 +155,7 @@ function Workspace({ festive }: { festive: boolean }) {
         <SidebarMenu>
           <SidebarMenuItem>
             {admin
-              ? <SidebarMenuButton tooltip='Keluar' onClick={() => void signOut()} className={accountButton}><LogOut className='!size-[17px]' strokeWidth={1.9}/><span>Keluar</span></SidebarMenuButton>
+              ? <SidebarMenuButton tooltip='Keluar' disabled={signingOut} onClick={() => void signOut()} className={accountButton}><LogOut className='!size-[17px]' strokeWidth={1.9}/><span>{signingOut ? 'Keluar…' : 'Keluar'}</span></SidebarMenuButton>
               : <SidebarMenuButton asChild tooltip='Login Admin' className={accountButton}><Link to='/login' onClick={() => setOpenMobile(false)}><LogIn className='!size-[17px]' strokeWidth={1.9}/><span>Login Admin</span></Link></SidebarMenuButton>}
           </SidebarMenuItem>
         </SidebarMenu>

@@ -19,6 +19,23 @@
 @keyframes welcome-orbit { from { opacity: 0; transform: rotate(-220deg); } }
 @keyframes welcome-leave { from { clip-path: circle(120% at 50% 42%); } to { clip-path: circle(0 at 50% 42%); } }
 
+/* Salam setelah keluar akun: layar tertutup dari tombol Keluar, lalu daun dan botol masuk ke logo */
+.farewell:not(.welcome-leave) { animation: farewell-cover .5s cubic-bezier(.6, 0, .2, 1) backwards; }
+.farewell .welcome-logo { animation: welcome-pop .5s cubic-bezier(.3, 1.6, .5, 1) .25s backwards, farewell-gulp .45s ease-out 1.25s; }
+.farewell .welcome-logo svg { animation: farewell-spin 1.3s cubic-bezier(.5, 0, .2, 1) .35s backwards; }
+.farewell .welcome-ring { animation: farewell-ring 1.1s ease-in .3s 2; }
+.farewell .welcome-ring-late { animation-delay: .85s; }
+.farewell .welcome-orbit { animation: farewell-orbit 1s cubic-bezier(.5, 0, .8, .5) .35s both; }
+.farewell .welcome-orbit-opposite { animation-direction: normal; }
+.farewell .welcome-title { animation-delay: .4s; }
+.farewell .welcome-text { animation-delay: .52s; }
+.farewell-badge { position: absolute; right: 30px; bottom: 30px; display: grid; width: 40px; height: 40px; place-items: center; border: 4px solid #1f5038; border-radius: 50%; background: #fff; color: #173f2c; animation: welcome-pop .45s cubic-bezier(.3, 1.6, .5, 1) 1.3s backwards; }
+@keyframes farewell-cover { from { clip-path: circle(0 at 0 100%); } to { clip-path: circle(150% at 0 100%); } }
+@keyframes farewell-gulp { 40% { transform: scale(1.12); } }
+@keyframes farewell-spin { from { transform: rotate(360deg); } }
+@keyframes farewell-ring { from { opacity: 0; transform: scale(1.5); } to { opacity: .7; transform: scale(.7); } }
+@keyframes farewell-orbit { from { opacity: 0; transform: rotate(0); } 25% { opacity: 1; } 85% { opacity: 1; } to { opacity: 0; transform: rotate(250deg) scale(.15); } }
+
 /* Isi halaman muncul berurutan setiap kali halaman dibuka */
 #pilah-main > :not([role='status']) { animation: pilah-rise .5s cubic-bezier(.2, .7, .3, 1) backwards; }
 #pilah-main > section > [data-slot='card'] { animation: pilah-rise .55s cubic-bezier(.2, .7, .3, 1) .12s backwards; }
