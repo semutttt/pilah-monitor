@@ -8,7 +8,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Capacity, Empty, Metric, PageHeading, Panel, Select, Status, WasteBadge } from './shared'
-import { DEVICE_SERVO, INTAKE_DETECT_THRESHOLD_CM, clamp, classify, connections, formatDate, formatTime, number, usePilah, type ControlCommand, type Telemetry } from './service'
+import { DEVICE_SERVO, INTAKE_DETECT_THRESHOLD_CM, clamp, classify, connections, formatDate, formatTime, intakeDetected, number, usePilah, type ControlCommand, type Telemetry } from './service'
 
 export function RangeField({ label, value, min = 0, max = 100, unit = '%', disabled, onChange }: { label: string; value: number; min?: number; max?: number; unit?: string; disabled?: boolean; onChange: (value: number) => void }) {
   return <label className='block min-w-0 rounded-xl border border-border px-3.5 pt-3 pb-1'>
@@ -63,7 +63,9 @@ export function Monitoring() {
             !intakeConnected
               ? 'Menunggu ultrasonik sampah masuk'
               : intakeDistance !== null
-                ? `${telemetry.detected ? 'Objek terdeteksi' : 'Menunggu sampah'} · ${number(intakeDistance)} cm`
+                ? telemetry.detected && !intakeDetected(intakeDistance)
+                  ? 'Sampah sedang dipilah'
+                  : `${telemetry.detected ? 'Objek terdeteksi' : 'Menunggu sampah'} · ${number(intakeDistance)} cm`
                 : telemetry.detected
                   ? 'Objek berada pada area sensor'
                   : 'Menunggu sampah masuk'
@@ -117,7 +119,7 @@ export function Monitoring() {
             </div>
             <p className='text-xs text-muted-foreground'>
               {intakeDistance !== null
-                ? `Jarak ultrasonik ${number(intakeDistance)} cm · Ambang deteksi ${INTAKE_DETECT_THRESHOLD_CM} cm`
+                ? `Jarak ultrasonik ${number(intakeDistance)} cm · Ambang deteksi di bawah ${INTAKE_DETECT_THRESHOLD_CM} cm`
                 : 'Menunggu pembacaan jarak dari ultrasonik sampah masuk'}
             </p>
           </div>
@@ -193,7 +195,7 @@ export function Simulation() {
             unit=' cm'
             onChange={(intakeDistance) => update({
               intakeDistance,
-              detected: intakeDistance > 0 && intakeDistance <= INTAKE_DETECT_THRESHOLD_CM,
+              detected: intakeDetected(intakeDistance),
             })}
           />
           <ToggleField label='Sampah terdeteksi' value={telemetry.detected} onChange={(detected) => update({ detected })}/>

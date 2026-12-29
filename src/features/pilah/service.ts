@@ -18,8 +18,10 @@ export type Settings = {
 }
 /** Pengaturan yang disimpan di server untuk semua peramban. */
 export type SharedSettings = Settings & { festive?: FestiveChoice }
-export const INTAKE_DETECT_THRESHOLD_CM = 15
-/** Sama dengan BATAS_ORGANIK pada kode Arduino Nano dan ESP32. */
+/** Sama dengan JARAK_DETEKSI_CM pada kode Arduino Nano: ada sampah jika jarak DI BAWAH ini. */
+export const INTAKE_DETECT_THRESHOLD_CM = 8
+export const intakeDetected = (distance: number) => distance > 0 && distance < INTAKE_DETECT_THRESHOLD_CM
+/** Batas pada kode alat lama, hanya untuk catatan tanpa kategori. Sekarang Nano yang menentukan kategorinya. */
 export const DEVICE_ORGANIC_THRESHOLD = 70
 /** Sama dengan SUDUT_ORGANIK dan SUDUT_NON_ORGANIK pada kode Arduino Nano. */
 export const DEVICE_SERVO = { organic: 45, inorganic: 135 } as const
@@ -71,7 +73,7 @@ interface DeviceAdapter {
 
 const initialSettings: Settings = {
   appName: 'Pilah Monitor', operator: 'Operator', threshold: 55, dry: 0, wet: 100,
-  depthOrganic: 40, depthInorganic: 40, warningLevel: 80, mode: 'real',
+  depthOrganic: 20, depthInorganic: 20, warningLevel: 80, mode: 'real',
 }
 const openTelemetry = (organic = 68, inorganic = 42): Telemetry => ({
   moisture: 67, organic, inorganic, organicDistance: -1, inorganicDistance: -1,
@@ -310,7 +312,8 @@ const levelFromDistance = (distance: number | undefined, depth: number) => dista
   ? clamp(Math.round((1 - distance / Math.max(1, depth)) * 100))
   : null
 
-export function parseRealReading(raw: unknown, settings: Settings): {
+/** `now` adalah jam server, karena jam peramban yang meleset membuat alat tampak terputus atau terus terhubung. */
+export function parseRealReading(raw: unknown, settings: Settings, now = Date.now()): {
   telemetry: Telemetry | null
   online: boolean
   reported: Partial<Record<keyof Telemetry, boolean>>
@@ -322,7 +325,7 @@ export function parseRealReading(raw: unknown, settings: Settings): {
   const timestamp = typeof reading.timestamp === 'number' && Number.isFinite(reading.timestamp)
     ? reading.timestamp
     : null
-  const online = timestamp !== null && Date.now() - timestamp < DEVICE_TIMEOUT_MS
+  const online = timestamp !== null && now - timestamp < DEVICE_TIMEOUT_MS
   if (!online || timestamp === null) {
     return { telemetry: null, online: false, reported: {} }
   }
@@ -357,10 +360,10 @@ export function parseRealReading(raw: unknown, settings: Settings): {
   const ultrasonicIntake = explicitIntakeConnected !== undefined
     ? explicitIntakeConnected
     : (hasIntakeDistance || explicitDetected !== undefined)
-  // Jarak diutamakan karena Nano memilah berdasarkan jarak; -1 berarti sensor tidak membaca objek.
-  const detected = intakeDistanceRaw !== undefined
-    ? intakeDistanceRaw > 0 && intakeDistanceRaw <= INTAKE_DETECT_THRESHOLD_CM
-    : explicitDetected ?? false
+  // Kejadian dari Nano paling tepat. Kode alat lama tidak mengirimnya, jadi jarak dipakai; -1 berarti tidak ada objek.
+  const detected = typeof reading.event === 'string'
+    ? reading.event !== '-'
+    : intakeDistanceRaw !== undefined ? intakeDetected(intakeDistanceRaw) : explicitDetected ?? false
 
   const arduino = typeof reading.arduino === 'boolean' ? reading.arduino : hasMoisture
   const uart = typeof reading.uart === 'boolean' ? reading.uart : arduino
@@ -524,13 +527,14 @@ export const usePilah = create<State>((set, get) => ({
       const newest = get().deviceSorts.reduce((time, { timestamp }) => Math.max(time, timestamp), 0)
       const since = Math.max(0, newest - SYNC_OVERLAP_MS)
       const noticesSince = Math.max(0, (get().realNotices[0]?.timestamp ?? 0) - SYNC_OVERLAP_MS)
-      const response = await fetch(`${TELEMETRY_API_URL}?since=${since}&notices=${noticesSince}`, { cache: 'no-store' })
+      // Tanpa batas waktu, satu permintaan yang macet akan menghentikan semua pembaruan berikutnya
+      const response = await fetch(`${TELEMETRY_API_URL}?since=${since}&notices=${noticesSince}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
       if (!response.ok) {
         set({ realOnline: false })
         return
       }
       const data = await response.json()
-      const parsed = parseRealReading(data?.reading, get().settings)
+      const parsed = parseRealReading(data?.reading, get().settings, data?.now)
       set({
         realTelemetry: parsed.telemetry,
         realOnline: parsed.online,

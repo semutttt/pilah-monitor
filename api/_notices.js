@@ -7,10 +7,11 @@ const SENSOR_CONFIRM_MS = 30 * 1000
 const RECOVERY_MARGIN = 5
 /** HC-SR04 tidak dapat membaca jarak di bawah 2 cm, jadi wadah dianggap penuh sebelum kapasitasnya 100%. */
 const FULL_LEVEL = 95
-const FULL_DISTANCE_CM = 3
+/** Sama dengan JARAK_PENUH_CM pada kode Arduino Nano: pada jarak ini Nano menolak memilah. */
+const FULL_DISTANCE_CM = 5
 
 /** Sama dengan nilai awal di dashboard, dipakai selama pengaturan bersama belum pernah disimpan. */
-const defaults = { depthOrganic: 40, depthInorganic: 40, warningLevel: 80 }
+const defaults = { depthOrganic: 20, depthInorganic: 20, warningLevel: 80 }
 const bins = [
   { key: 'organic', name: 'organik', fields: ['organik', 's1'], depthKey: 'depthOrganic' },
   { key: 'inorganic', name: 'anorganik', fields: ['anorganik', 's2'], depthKey: 'depthInorganic' },

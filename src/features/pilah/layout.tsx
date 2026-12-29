@@ -38,6 +38,10 @@ const groups = [
   ] },
 ] as const
 
+/** Jeda pembaruan data alat. Saat alat mati, jedanya lebih panjang agar kuota server tidak terbuang. */
+const LIVE_INTERVAL_MS = 1000
+const OFFLINE_INTERVAL_MS = 3000
+
 const accountButton = 'h-11 cursor-pointer gap-2.5 rounded-lg px-2.5 text-[#cee0d4] hover:bg-[#224635] hover:text-white group-data-[collapsible=icon]:!size-10'
 const modePill = 'mode-pill hidden min-h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold sm:inline-flex'
 
@@ -71,11 +75,27 @@ function Workspace({ festive }: { festive: boolean }) {
 
   useEffect(() => {
     if (settings.mode !== 'real') return
-    void syncRealTelemetry()
-    const timer = window.setInterval(() => {
-      void syncRealTelemetry()
-    }, 2000)
-    return () => window.clearInterval(timer)
+    let timer: number | undefined
+    let stopped = false
+    const update = async () => {
+      window.clearTimeout(timer)
+      if (document.hidden) return
+      const startedAt = Date.now()
+      await syncRealTelemetry()
+      if (stopped) return
+      window.clearTimeout(timer)
+      const interval = usePilah.getState().realOnline ? LIVE_INTERVAL_MS : OFFLINE_INTERVAL_MS
+      timer = window.setTimeout(() => void update(), Math.max(200, interval - (Date.now() - startedAt)))
+    }
+    // Berhenti saat tab tidak dilihat, lalu langsung memuat data terbaru saat dibuka lagi
+    const resume = () => void update()
+    resume()
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resume)
+    }
   }, [settings.mode, syncRealTelemetry])
 
   useEffect(() => {

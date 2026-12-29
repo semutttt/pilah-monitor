@@ -46,8 +46,8 @@ describe('pencatatan perangkat fisik', () => {
     expect(url).toMatch(new RegExp(`since=${first.timestamp - 60000}&`))
     expect(usePilah.getState().realOnline).toBe(false)
     expect(usePilah.getState().realHistory.map(({ waste, servo, organic, inorganic }) => ({ waste, servo, organic, inorganic }))).toEqual([
-      { waste: 'inorganic', servo: 135, organic: 75, inorganic: null },
-      { waste: 'organic', servo: 45, organic: 75, inorganic: null },
+      { waste: 'inorganic', servo: 135, organic: 50, inorganic: null },
+      { waste: 'organic', servo: 45, organic: 50, inorganic: null },
     ])
   })
 
@@ -90,7 +90,7 @@ describe('pencatatan perangkat fisik', () => {
 
   it('membaca format bacaan API dan mengutamakan jarak daripada detected', async () => {
     await sync([], { ...live, timestamp: Date.now() - 5000 })
-    expect(usePilah.getState().realTelemetry).toMatchObject({ organic: 43, inorganic: 0, intakeDistance: 388, detected: false })
+    expect(usePilah.getState().realTelemetry).toMatchObject({ organic: 0, inorganic: 0, intakeDistance: 388, detected: false })
     await sync([], { ...live, masuk: -1, s3: -1, detected: true, timestamp: Date.now() - 4000 })
     expect(usePilah.getState().realTelemetry).toMatchObject({ detected: false })
     expect(usePilah.getState().realHistory).toEqual([])
@@ -98,8 +98,35 @@ describe('pencatatan perangkat fisik', () => {
 
   it('menghitung ulang kapasitas riwayat saat kedalaman wadah berubah', async () => {
     await sync([sort(80)])
-    usePilah.getState().saveSettings({ ...usePilah.getState().settings, depthOrganic: 20 })
-    expect(usePilah.getState().realHistory[0].organic).toBe(50)
+    usePilah.getState().saveSettings({ ...usePilah.getState().settings, depthOrganic: 40 })
+    expect(usePilah.getState().realHistory[0].organic).toBe(75)
+  })
+
+  it('memakai kedalaman wadah 20 cm dan ambang deteksi di bawah 8 cm', async () => {
+    expect(initial.settings).toMatchObject({ depthOrganic: 20, depthInorganic: 20 })
+    const read = async (masuk: number) => {
+      await sync([], { ...live, organik: 20, anorganik: 5, masuk, timestamp: Date.now() })
+      return usePilah.getState().realTelemetry
+    }
+    expect(await read(7)).toMatchObject({ organic: 0, inorganic: 75, detected: true })
+    expect(await read(8)).toMatchObject({ detected: false })
+  })
+
+  it('mengikuti kejadian dari Nano walau jarak sampah masuk sudah kosong', async () => {
+    await sync([], { ...live, event: 'ORGANIK', masuk: 37, timestamp: Date.now() })
+    expect(usePilah.getState().realTelemetry).toMatchObject({ detected: true, intakeDistance: 37 })
+    await sync([], { ...live, event: '-', masuk: 7, timestamp: Date.now() })
+    expect(usePilah.getState().realTelemetry).toMatchObject({ detected: false })
+  })
+
+  it('menilai koneksi alat dengan jam server, bukan jam peramban', async () => {
+    const now = Date.now() - 3600000
+    respond({ now, reading: { ...live, timestamp: now - 3000 }, sorts: [] })
+    await usePilah.getState().syncRealTelemetry()
+    expect(usePilah.getState().realOnline).toBe(true)
+    respond({ now: Date.now() + 3600000, reading: { ...live, timestamp: Date.now() }, sorts: [] })
+    await usePilah.getState().syncRealTelemetry()
+    expect(usePilah.getState().realOnline).toBe(false)
   })
 
   it('menerapkan pengaturan bersama sekali, tanpa menimpa perubahan lokal sesudahnya', async () => {

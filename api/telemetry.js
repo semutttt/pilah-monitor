@@ -2,8 +2,11 @@ import { activeControl, encodeControl } from './_control.js'
 import { deviceRef } from './_firebase.js'
 import { noticeUpdates, offlineNotice } from './_notices.js'
 
-/** Sama dengan JARAK_DETEKSI_CM pada kode Arduino Nano: jarak 1-15 cm berarti Nano memilah sampah. */
-const JARAK_DETEKSI_CM = 15
+/** Sama dengan JARAK_DETEKSI_CM pada kode Arduino Nano: ada sampah jika jarak DI BAWAH ini. */
+const JARAK_DETEKSI_CM = 8
+/** Kejadian (EVT) dari Nano. "-" berarti siaga, dan setiap ORGANIK/ANORGANIK adalah satu pemilahan. */
+const SORT_EVENTS = ['ORGANIK', 'ANORGANIK']
+const EVENTS = ['-', 'DETEKSI', ...SORT_EVENTS]
 /** Batas jumlah pemilahan dalam satu respons. */
 const MAX_SORTS = 10000
 /** Batas jumlah notifikasi dalam satu respons. */
@@ -49,6 +52,10 @@ export default {
       }
       if (typeof body.kategori === 'string') reading.kategori = body.kategori
       if (typeof body.device_id === 'string') reading.device_id = body.device_id
+      if (EVENTS.includes(body.event)) reading.event = body.event
+      if (typeof body.event_id === 'string' && /^[\w-]{1,40}$/.test(body.event_id)) reading.event_id = body.event_id
+      // Nano yang memutuskan jenis sampah, jadi keputusannya selalu dipakai
+      if (SORT_EVENTS.includes(reading.event)) reading.kategori = reading.event
 
       // Field boolean opsional (jika suatu saat dikirim)
       const boolKeys = ['detected', 'ultrasonicIntake', 'sensor', 'arduino', 'esp32', 'uart', 'wifi', 'servo', 'automatic']
@@ -56,12 +63,13 @@ export default {
         if (typeof body[key] === 'boolean') reading[key] = body[key]
       }
 
-      // Hitung status deteksi sampah masuk dari s3/masuk
+      // Status deteksi mengikuti kejadian dari Nano; kode alat lama tidak mengirimnya, jadi dihitung dari s3/masuk
+      if (reading.event !== undefined) reading.detected = reading.event !== '-'
       const masukCm = isFiniteNumber(reading.masuk) ? reading.masuk : reading.s3
       if (isFiniteNumber(masukCm)) {
         reading.ultrasonicIntake = masukCm >= 0
         if (reading.detected === undefined) {
-          reading.detected = masukCm > 0 && masukCm <= JARAK_DETEKSI_CM
+          reading.detected = masukCm > 0 && masukCm < JARAK_DETEKSI_CM
         }
       }
     }
@@ -89,16 +97,20 @@ export default {
         ])
         const offline = offlineNotice(latest.val())
         return reply({
-          reading: latest.val(), resetAt: resetAt.val() ?? 0, control: activeControl(control.val()),
+          // Peramban membandingkan waktu alat dengan jam server, karena jam peramban bisa meleset
+          now: Date.now(), reading: latest.val(), resetAt: resetAt.val() ?? 0, control: activeControl(control.val()),
           ...(sorts && { sorts: Object.values(sorts.val() ?? {}) }),
           ...(notices && { notices: [...Object.values(notices.val() ?? {}), ...(offline ? [offline] : [])] }),
         })
       }
 
-      // Dalam mode otomatis Nano selalu memilah saat sampah berjarak 1-15 cm, jadi bacaan seperti itu dicatat sebagai satu pemilahan
+      // Kode alat lama tidak mengirim kejadian, jadi pemilahannya ditebak dari jarak sampah masuk
       const masuk = reading.masuk ?? reading.s3
+      const sorted = reading.event !== undefined
+        ? SORT_EVENTS.includes(reading.event)
+        : reading.automatic !== false && masuk > 0 && masuk < JARAK_DETEKSI_CM
       const update = { latest: reading }
-      if (reading.automatic !== false && masuk > 0 && masuk <= JARAK_DETEKSI_CM) {
+      if (sorted) {
         const sort = { timestamp: reading.timestamp, moisture: reading.moisture }
         for (const [key, value] of [['kategori', reading.kategori], ['organik', reading.organik ?? reading.s1], ['anorganik', reading.anorganik ?? reading.s2]]) {
           if (value !== undefined) sort[key] = value
@@ -108,6 +120,8 @@ export default {
       // Gagal menyusun notifikasi juga tidak boleh menggagalkan kiriman
       try {
         const [previous, alerts, shared] = await Promise.all(['latest', 'alerts', 'settings'].map(async (name) => (await device.child(name).get()).val()))
+        // ESP32 mengirim ulang jika jawaban sebelumnya tidak sampai; pemilahan yang sama tidak dicatat dua kali
+        if (reading.event_id && previous?.event_id === reading.event_id) delete update[`sorts/${reading.timestamp}`]
         Object.assign(update, noticeUpdates({ reading, previous, alerts, settings: shared?.settings }))
       } catch (error) {
         console.error('Notifikasi gagal disusun:', error)
