@@ -55,11 +55,13 @@ const unsigned long T_DIAM   = 500;   // tunggu sampah diam setelah tangan pergi
 const unsigned long T_BUKA   = 1200;  // papan miring
 const unsigned long T_TUTUP  = 1200;  // papan kembali ke tengah
 const unsigned long T_PENUH  = 3000;  // lama pesan "WADAH PENUH!"
+const unsigned long T_GERAK  = 900;   // waktu servo mencapai sudut dari web
 
 // ---------- URUTAN KERJA ----------
 // STANDBY -> TUNGGU_TANGAN -> MENUNGGU_STABIL -> BACA -> MEMBUKA_KATUP -> MENUTUP_KATUP -> STANDBY
 //                                   BACA -> WADAH_PENUH -> STANDBY
-enum Tahap { STANDBY, TUNGGU_TANGAN, MENUNGGU_STABIL, BACA, MEMBUKA_KATUP, MENUTUP_KATUP, WADAH_PENUH };
+// STANDBY -> MANUAL (servo dikendalikan dari web) -> STANDBY
+enum Tahap { STANDBY, TUNGGU_TANGAN, MENUNGGU_STABIL, BACA, MEMBUKA_KATUP, MENUTUP_KATUP, WADAH_PENUH, MANUAL };
 Tahap tahap = STANDBY;
 unsigned long mulaiTahap = 0;
 
@@ -78,6 +80,14 @@ const int RENTANG_MIN = 80;         // di bawah ini sensor terlalu basah, perlu 
 unsigned long waktuPing = 0, waktuSoil = 0, waktuLayar = 0, waktuKirim = 0;
 byte giliran = 0;
 char layar[2][17];
+// Kendali dari web, diterima lewat ESP32
+bool mintaManual = false;           // mode yang diminta web
+int sudutDiminta = SUDUT_NETRAL;    // sudut yang diminta web
+int sudutServo   = SUDUT_NETRAL;    // sudut servo saat ini dalam mode manual
+bool servoBergerak = false;
+char perintah[24];
+byte panjangPerintah = 0;
+
 byte sisaBunyi = 0;
 unsigned long waktuBunyi = 0;
 
@@ -161,10 +171,11 @@ void tampilkanLCD(const char* statusTeks) {
 }
 
 // EVT = DETEKSI saat ada sampah di papan, ORGANIK / ANORGANIK saat dipilah, "-" saat standby
+// MODE = A (otomatis) / M (manual dari web), SUDUT = sudut servo
 void kirimPaket(const char* evt) {
-  char p[90];
-  snprintf(p, sizeof(p), "ORG:%ld,ANORG:%ld,MASUK:%ld,MOIST:%d,RAW:%d,EVT:%s",
-           jarakOrg, jarakAnorg, jarakMasuk, moistPct, rawMoist, evt);
+  char p[110];
+  snprintf(p, sizeof(p), "ORG:%ld,ANORG:%ld,MASUK:%ld,MOIST:%d,RAW:%d,MODE:%c,SUDUT:%d,EVT:%s",
+           jarakOrg, jarakAnorg, jarakMasuk, moistPct, rawMoist, tahap == MANUAL ? 'M' : 'A', sudutServo, evt);
   espSerial.println(p);
   Serial.println(p);
 }
@@ -196,17 +207,92 @@ void tugasBuzzer() {
   digitalWrite(PIN_BUZZER, sisaBunyi % 2 ? HIGH : LOW);
 }
 
+// ---------- KENDALI DARI WEB ----------
+// Perintah dari ESP32 (D2): CMD:A,90,90 = otomatis, CMD:M,120,120 = manual 120 derajat, CMD:R,1,1 = mulai ulang.
+// Angkanya dikirim dua kali; kalau tidak sama berarti rusak di kabel dan diabaikan. ESP32 akan mengirim lagi.
+void jalankanPerintah() {
+  char mode;
+  int a, b;
+  if (sscanf(perintah, "CMD:%c,%d,%d", &mode, &a, &b) != 3 || a != b) return;
+  if (mode == 'A') {
+    mintaManual = false;
+    sudutDiminta = SUDUT_NETRAL;
+  } else if (mode == 'M' && a >= SUDUT_ORGANIK && a <= SUDUT_NON_ORGANIK) {
+    mintaManual = true;
+    sudutDiminta = a;
+  } else if (mode == 'R') {
+    servoPilah.detach();
+    noInterrupts();
+    asm volatile("jmp 0");          // program mulai lagi dari awal
+  }
+}
+
+void tugasPerintah() {
+  while (espSerial.available()) {
+    char c = espSerial.read();
+    if (c == '\n') {
+      perintah[panjangPerintah] = '\0';
+      panjangPerintah = 0;
+      jalankanPerintah();
+    } else if (c != '\r') {
+      if (panjangPerintah >= sizeof(perintah) - 1) panjangPerintah = 0; // hanya derau di kabel
+      perintah[panjangPerintah++] = c;
+    }
+  }
+}
+
+// Servo hanya diberi sinyal selama bergerak, supaya tidak bentrok dengan SoftwareSerial
+void tugasManual() {
+  if (sudutServo != sudutDiminta) {
+    sudutServo = sudutDiminta;
+    servoBergerak = true;
+    digitalWrite(PIN_STATUS_ESP, HIGH);
+    if (!servoPilah.attached()) servoPilah.attach(PIN_SERVO, 500, 2400);
+    servoPilah.write(sudutServo);
+    mulaiTahap = millis();
+    return;
+  }
+  if (servoBergerak) {
+    if (!sudah(T_GERAK)) return;
+    servoPilah.detach();
+    digitalWrite(PIN_STATUS_ESP, LOW);
+    servoBergerak = false;
+    waktuKirim = millis();
+    kirimPaket("-");                 // web langsung tahu servo sudah sampai
+    return;
+  }
+  if (!mintaManual) {                // servo sudah kembali ke tengah
+    batasDasar = millis() + 3000;
+    pindah(STANDBY);
+    waktuKirim = millis();
+    kirimPaket("-");
+    return;
+  }
+  if (millis() - waktuLayar >= T_LAYAR) {
+    waktuLayar = millis();
+    char b[17];
+    snprintf(b, sizeof(b), "Servo: %d", sudutServo);
+    barisLCD(0, "MODE MANUAL WEB");
+    barisLCD(1, b);
+  }
+  if (millis() - waktuKirim >= T_KIRIM) {
+    waktuKirim = millis();
+    kirimPaket("-");
+  }
+}
+
 // ---------- TUGAS SENSOR: satu bacaan pendek tiap giliran ----------
 void tugasUltrasonik() {
   masukBaru = false;
-  if (tahap == MEMBUKA_KATUP || tahap == MENUTUP_KATUP) return;      // papan sedang bergerak
+  if (tahap == MEMBUKA_KATUP || tahap == MENUTUP_KATUP || servoBergerak) return; // papan sedang bergerak
   if (millis() - waktuPing < T_PING) return;
   waktuPing = millis();
 
   giliran = (giliran + 1) % 4;
-  if (tahap == STANDBY && giliran == 1) {
+  bool bacaWadah = tahap == STANDBY || tahap == MANUAL;
+  if (bacaWadah && giliran == 1) {
     jarakOrg = saringWadah(wadahOrg, bacaJarakCm(TRIG_ORG, ECHO_ORG), jarakOrg);
-  } else if (tahap == STANDBY && giliran == 3) {
+  } else if (bacaWadah && giliran == 3) {
     jarakAnorg = saringWadah(wadahAnorg, bacaJarakCm(TRIG_ANORG, ECHO_ANORG), jarakAnorg);
   } else {
     jarakMasuk = bacaJarakCm(TRIG_MASUK, ECHO_MASUK);
@@ -246,6 +332,12 @@ int persenSampah() {
 void tugasUtama() {
   switch (tahap) {
     case STANDBY:
+      if (mintaManual) {                             // pemilahan yang sedang berjalan selalu diselesaikan dulu
+        pindah(MANUAL);
+        waktuKirim = millis();
+        kirimPaket("-");
+        break;
+      }
       if (soilBaru) {
         soilBaru = false;
         if (hitungAda == 0) perbaruiDasar();
@@ -343,6 +435,10 @@ void tugasUtama() {
     case WADAH_PENUH:
       if (sudah(T_PENUH)) pindah(STANDBY);
       break;
+
+    case MANUAL:
+      tugasManual();
+      break;
   }
 }
 
@@ -397,12 +493,14 @@ void setup() {
   lcd.print("Sistem Siap!    ");
   delay(1200);
   lcd.clear();
+  while (espSerial.available()) espSerial.read(); // buang sisa perintah mulai ulang
   rawDasar = ADC_KERING;
   batasDasar = millis() + 3000;
 }
 
 // Tidak ada delay() di sini: tiap tugas hanya sebentar, lalu bergantian
 void loop() {
+  tugasPerintah();
   tugasUltrasonik();
   tugasSoil();
   tugasUtama();

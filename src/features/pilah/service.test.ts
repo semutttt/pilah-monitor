@@ -119,6 +119,14 @@ describe('pencatatan perangkat fisik', () => {
     expect(usePilah.getState().realTelemetry).toMatchObject({ detected: false })
   })
 
+  it('membaca mode dan sudut servo yang dilaporkan alat', async () => {
+    await sync([], { ...live, timestamp: Date.now() })
+    expect(usePilah.getState().realReported.automatic).toBe(false)
+    await sync([], { ...live, automatic: false, angle: 120, timestamp: Date.now() })
+    expect(usePilah.getState().realReported.automatic).toBe(true)
+    expect(usePilah.getState().realTelemetry).toMatchObject({ automatic: false, angle: 120 })
+  })
+
   it('menilai koneksi alat dengan jam server, bukan jam peramban', async () => {
     const now = Date.now() - 3600000
     respond({ now, reading: { ...live, timestamp: now - 3000 }, sorts: [] })

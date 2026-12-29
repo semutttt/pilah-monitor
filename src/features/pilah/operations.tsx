@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, Cpu, Droplets, Gauge, Pause, Play, Plus, Radar, RotateCcw, Trash2, Wifi, type LucideIcon } from 'lucide-react'
+import { Activity, Cpu, Droplets, Gauge, Pause, Play, Plus, Radar, RotateCcw, Trash2, Volume2, Wifi, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -241,6 +241,7 @@ const devices: { name: string; description: string; icon: LucideIcon; key: keyof
   { name: 'Ultrasonik anorganik', icon: Radar, key: 'arduino', description: 'Mengukur permukaan isi wadah anorganik.' },
   { name: 'Ultrasonik sampah masuk', icon: Radar, key: 'ultrasonicIntake', description: 'Mendeteksi sampah masuk secara real-time.' },
   { name: 'Servo MG996R', icon: Gauge, key: 'servo', description: 'Menggerakkan pengarah sampah ke wadah.' },
+  { name: 'Buzzer', icon: Volume2, key: 'arduino', description: 'Berbunyi 1× untuk organik, 2× untuk anorganik, dan 4× saat wadah penuh.' },
   { name: 'LCD 16×2 I2C', icon: Activity, key: 'arduino', description: 'Menampilkan pembacaan dan status perangkat.' },
 ]
 
@@ -257,7 +258,8 @@ export function Devices() {
           deviceConnected &&
           activeTelemetry &&
           !optional &&
-          activeTelemetry[key] &&
+          // Alat melaporkan servo hanya selama bergerak; servo yang diam berarti siaga, bukan terputus
+          activeTelemetry[!simulated && key === 'servo' ? 'arduino' : key] &&
           (simulated || realReported[key] || key === 'arduino'),
         )
         const operational = attached && Boolean(activeTelemetry?.[key])

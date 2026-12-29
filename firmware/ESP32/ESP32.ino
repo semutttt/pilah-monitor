@@ -1,6 +1,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 
 // ISI DULU ketiga nilai ini dengan nilai dari kode ESP32 lama sebelum upload ke alat.
 // Jangan mengunggah berkas yang sudah berisi kata sandi dan token ke GitHub.
@@ -22,7 +23,9 @@ constexpr int PIN_STATUS_NANO = 18;
 // Kejadian dari Nano (deteksi, pemilahan) dikirim saat itu juga. Waktu di bawah hanya untuk bacaan biasa.
 constexpr uint32_t JEDA_PERUBAHAN_MS = 2000;  // angka sensor berubah
 constexpr uint32_t JEDA_RUTIN_MS     = 5000;  // tidak ada perubahan, hanya memberi tahu alat masih hidup
+constexpr uint32_t JEDA_MANUAL_MS    = 700;   // mode manual: sering bertanya ke server agar servo cepat mengikuti web
 constexpr uint32_t JEDA_GAGAL_MS     = 2000;  // sebelum mencoba lagi setelah gagal
+constexpr uint32_t WEB_HILANG_MS     = 60000; // mode manual dihentikan jika server tidak menjawab selama ini
 constexpr uint32_t NANO_DIAM_MS      = 10000; // Nano dianggap terputus jika diam selama ini
 constexpr int MAKS_ANTREAN = 16;
 
@@ -33,6 +36,8 @@ struct Bacaan {
   int moisture;
   int raw;
   String evt;      // "-", "DETEKSI", "ORGANIK", atau "ANORGANIK"
+  char mode;       // 'A' otomatis, 'M' manual, '?' jika kode Nano belum mendukung kendali web
+  int sudut;
   uint32_t nomor;  // agar kiriman ulang tidak dicatat dua kali oleh server
 };
 
@@ -52,6 +57,12 @@ uint32_t nomorBerikut  = 1;
 String kodeNyala;               // berbeda setiap kali ESP32 menyala
 String bufferSerial    = "";
 
+// Keadaan yang diminta web. Diulang ke Nano sampai Nano melaporkan hal yang sama.
+char modeDiminta       = 'A';
+int sudutDiminta       = 90;
+uint32_t waktuJawaban  = 0;     // jawaban server terakhir yang berhasil
+Preferences memori;             // tetap tersimpan setelah mulai ulang
+
 // Satu koneksi HTTPS dipakai terus, karena membuka koneksi baru memakan 1-2 detik
 WiFiClientSecure tls;
 HTTPClient http;
@@ -70,7 +81,7 @@ void tambahAntrean(const Bacaan& b) {
   isiAntrean++;
 }
 
-// Contoh paket: ORG:20,ANORG:20,MASUK:37,MOIST:0,RAW:510,EVT:-
+// Contoh paket: ORG:20,ANORG:20,MASUK:37,MOIST:0,RAW:510,MODE:A,SUDUT:90,EVT:-
 bool parsePaketNano(const String& line, Bacaan& b) {
   int idxOrg   = line.indexOf("ORG:");
   int idxAnorg = line.indexOf(",ANORG:");
@@ -90,7 +101,56 @@ bool parsePaketNano(const String& line, Bacaan& b) {
   b.raw       = line.substring(idxRaw + 5, idxEvt).toInt();
   b.evt       = line.substring(idxEvt + 5);
   b.nomor     = 0;
+  const int idxMode  = line.indexOf(",MODE:");
+  const int idxSudut = line.indexOf(",SUDUT:");
+  const bool adaMode = idxMode > idxRaw && idxSudut > idxMode && idxSudut < idxEvt;
+  b.mode      = adaMode ? line.charAt(idxMode + 6) : '?';
+  b.sudut     = adaMode ? line.substring(idxSudut + 7, idxEvt).toInt() : 90;
   return b.evt == "-" || b.evt == "DETEKSI" || adalahPemilahan(b);
+}
+
+// Angka dikirim dua kali agar Nano bisa mengenali perintah yang rusak di kabel
+void kirimPerintahNano(char mode, int angka) {
+  Serial2.printf("CMD:%c,%d,%d\n", mode, angka, angka);
+  Serial.printf("[ESP32 -> NANO] CMD:%c,%d\n", mode, angka);
+}
+
+void samakanNano(const Bacaan& b) {
+  if (b.mode == '?') return;
+  if (b.mode != modeDiminta || (modeDiminta == 'M' && b.sudut != sudutDiminta)) {
+    kirimPerintahNano(modeDiminta, sudutDiminta);
+  }
+}
+
+// Perintah server: "<A|M>,<sudut>,<id mulai ulang atau 0>", misalnya "M,120,0"
+void prosesPerintah(const String& jawaban) {
+  const String kunci = "\"perintah\":\"";
+  const int awal = jawaban.indexOf(kunci);
+  if (awal < 0) return;
+  const int mulai = awal + kunci.length();
+  const String isi = jawaban.substring(mulai, jawaban.indexOf('"', mulai));
+  const int koma1 = isi.indexOf(',');
+  const int koma2 = isi.indexOf(',', koma1 + 1);
+  const char mode = isi.charAt(0);
+  if (koma1 != 1 || koma2 < 0 || (mode != 'A' && mode != 'M')) return;
+
+  const int sudut = constrain(isi.substring(koma1 + 1, koma2).toInt(), 45, 135);
+  const bool berubah = mode != modeDiminta || sudut != sudutDiminta;
+  modeDiminta = mode;
+  sudutDiminta = sudut;
+  if (berubah) kirimPerintahNano(modeDiminta, sudutDiminta);
+
+  // Id disimpan dulu, karena server mengulang perintah yang sama selama satu menit
+  const String idUlang = isi.substring(koma2 + 1);
+  if (idUlang != "0" && idUlang != memori.getString("ulang", "")) {
+    memori.putString("ulang", idUlang);
+    Serial.println("Mulai ulang diminta dari web...");
+    for (int i = 0; i < 3; i++) {
+      kirimPerintahNano('R', 1);
+      delay(150);
+    }
+    ESP.restart();
+  }
 }
 
 bool connectWiFi(uint32_t timeoutMs = 10000) {
@@ -149,6 +209,10 @@ bool sendTelemetry(const Bacaan& b, int statusServo, bool nanoAktif) {
     body += ",\"event_id\":\"" + kodeNyala + "-" + String(b.nomor) + "\"";
   }
   body += ",\"servo_active\":" + String(statusServo);
+  if (b.mode != '?') {
+    body += String(",\"automatic\":") + (b.mode == 'A' ? "true" : "false");
+    body += ",\"angle\":" + String(b.sudut);
+  }
   body += String(",\"arduino\":") + (nanoAktif ? "true" : "false");
   body += String(",\"uart\":") + (nanoAktif ? "true" : "false");
   body += String(",\"device_id\":\"") + DEVICE_ID + "\"}";
@@ -160,7 +224,10 @@ bool sendTelemetry(const Bacaan& b, int statusServo, bool nanoAktif) {
 
   const bool berhasil = status >= 200 && status < 300;
   Serial.printf("[ESP32 -> WEB] EVT:%s | HTTP %d | %lu ms\n", b.evt.c_str(), status, (unsigned long)(millis() - mulai));
-  if (!berhasil) {
+  if (berhasil) {
+    waktuJawaban = millis();
+    prosesPerintah(jawaban);
+  } else {
     Serial.println("Respons API: " + jawaban);
     tls.stop(); // Koneksi lama mungkin sudah ditutup server
   }
@@ -181,6 +248,7 @@ void bacaSerialNano() {
           tambahAntrean(b);
         }
         bacaanTerakhir = b;
+        samakanNano(b);
         Serial.printf("[NANO -> ESP32] Org: %ld cm | Anorg: %ld cm | Masuk: %ld cm | Moist: %d%% (raw: %d) | EVT: %s | Antrean: %d\n",
                       b.organik, b.anorganik, b.masuk, b.moisture, b.raw, b.evt.c_str(), isiAntrean);
       } else if (bufferSerial.length() > 0) {
@@ -217,6 +285,7 @@ void setup() {
   WiFi.setAutoReconnect(true);
   connectWiFi();
   kodeNyala = String(esp_random(), HEX);
+  memori.begin("pilah", false);
   Serial.println("ESP32 siap menerima data dari Nano (GPIO16)...");
 }
 
@@ -231,6 +300,13 @@ void loop() {
       Serial.println("[INFO] Belum ada data masuk di GPIO16 (RX2)...");
     }
     return;
+  }
+
+  if (modeDiminta == 'M' && now - waktuJawaban >= WEB_HILANG_MS) {
+    Serial.println("[PERINGATAN] Web tidak terjangkau, kembali ke mode otomatis.");
+    modeDiminta = 'A';
+    sudutDiminta = 90;
+    kirimPerintahNano(modeDiminta, sudutDiminta);
   }
 
   const uint32_t sejakKirim = now - lastSendMs;
@@ -255,6 +331,9 @@ void loop() {
   }
 
   if (bacaanTerakhir.evt != bacaanTerkirim.evt
+      || bacaanTerakhir.mode != bacaanTerkirim.mode
+      || bacaanTerakhir.sudut != bacaanTerkirim.sudut
+      || (modeDiminta == 'M' && sejakKirim >= JEDA_MANUAL_MS)
       || (sejakKirim >= JEDA_PERUBAHAN_MS && angkaBerubah(bacaanTerakhir, bacaanTerkirim))
       || sejakKirim >= JEDA_RUTIN_MS) {
     const bool nanoAktif = now - waktuNano < NANO_DIAM_MS;

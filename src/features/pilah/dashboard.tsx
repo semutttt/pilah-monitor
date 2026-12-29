@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Activity, Box, CircleCheck, CircuitBoard, Cpu, Leaf, Milk, Package, Radio, Recycle, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAccess } from './access'
 import { CountUp, DriftingLeaves } from './motion'
 import { ActivityChart, Capacity, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Status, WasteBadge } from './shared'
 import { activeHistory, activeNotices, connections, defaultRange, filterHistory, formatTime, number, summarize, usePilah, wasteNames, type Range } from './service'
@@ -27,6 +28,7 @@ export function BinIllustration() {
 export function Dashboard() {
   const [range, setRange] = useState<Range>(defaultRange)
   const { telemetry, realTelemetry, realOnline, realReported, settings, running } = usePilah()
+  const admin = useAccess((state) => state.role === 'admin')
   const history = usePilah(activeHistory)
   const displayNotices = usePilah(activeNotices).slice(0, 3)
   const simulated = settings.mode === 'simulation'
@@ -74,14 +76,14 @@ export function Dashboard() {
       </Panel>
     </section>
 
-    <section aria-label='Kondisi perangkat' className='grid min-w-0 gap-4 lg:grid-cols-2'>
+    <section aria-label='Kondisi perangkat' className={`grid min-w-0 gap-4${admin ? ' lg:grid-cols-2' : ''}`}>
       <Panel title='Kapasitas Wadah' subtitle='Batas peringatan mengikuti pengaturan perangkat.'>
         {(simulated || (realOnline && activeTelemetry && (realReported.organic || realReported.inorganic))) && activeTelemetry ? <div className='grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2'>
           <Capacity label='Organik' percent={activeTelemetry.organic} warningLevel={settings.warningLevel} tone='green'/>
           <Capacity label='Anorganik' percent={activeTelemetry.inorganic} warningLevel={settings.warningLevel} tone='lime'/>
         </div> : <Empty text='Telemetri wadah belum tersedia.'/>}
       </Panel>
-      <Panel title='Status Sistem' subtitle='Kondisi koneksi PILAH-001.' action={<Status good={connected} positive='Operasional' negative={simulated ? 'Perlu diperiksa' : 'Belum terhubung'}/>}>
+      {admin && <Panel title='Status Sistem' subtitle='Kondisi koneksi PILAH-001.' action={<Status good={connected} positive='Operasional' negative={simulated ? 'Perlu diperiksa' : 'Belum terhubung'}/>}>
         <div className='grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2'>
           {connections.map(([key, title], i) => {
             const Icon = labels[i]
@@ -95,7 +97,7 @@ export function Dashboard() {
             </div>
           })}
         </div>
-      </Panel>
+      </Panel>}
     </section>
 
     <section aria-label='Aktivitas terbaru' className='pilah-columns'>
