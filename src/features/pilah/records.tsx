@@ -3,6 +3,7 @@ import { Activity, Archive, Bell, Check, ChevronLeft, ChevronRight, Download, Pr
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useAccess } from './access'
 import { CountUp } from './motion'
 import { ActivityChart, Composition, Empty, EmptyNotices, Metric, NoticeItem, PageHeading, Panel, PeriodFilter, Select, Status, WasteBadge } from './shared'
 import { exportHistory, exportReport } from './report'
@@ -74,6 +75,7 @@ export function HistoryPage() {
 }
 
 export function Analytics() {
+  const admin = useAccess((state) => state.role === 'admin')
   const mode = usePilah((state) => state.settings.mode)
   const history = usePilah(activeHistory)
   const [range, setRange] = useState(defaultRange)
@@ -89,7 +91,7 @@ export function Analytics() {
   const changeNote = !(Number.isFinite(duration) && duration > 0) ? 'Isi tanggal awal dan akhir untuk membandingkan'
     : difference === null ? `Tidak ada data ${before} untuk dibandingkan` : `Dibanding ${before}`
   return <>
-    <PageHeading title='Statistik dan Analitik' description='Evaluasi tren pemilahan, komposisi, dan ketersediaan perangkat.'/>
+    <PageHeading title='Statistik dan Analitik' description={admin ? 'Evaluasi tren pemilahan, komposisi, dan ketersediaan perangkat.' : 'Evaluasi tren pemilahan dan komposisi sampah.'}/>
     <div className='print-hide flex min-w-0 flex-wrap items-end justify-between gap-2'>
       <PeriodFilter range={range} update={setRange}/>
       <div className='flex flex-wrap gap-2'><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => exportReport(records, range, mode)}><Download size={16}/>Unduh Excel</Button><Button variant='outline' className='min-h-11' disabled={!records.length} onClick={() => window.print()}><Printer size={16}/>Cetak / PDF</Button></div>
@@ -104,9 +106,9 @@ export function Analytics() {
       <Panel title='Tren Pemilahan' subtitle='Jumlah pemilahan berhasil menurut periode yang dipilih.'><ActivityChart history={records} range={range}/></Panel>
       <Panel title='Komposisi Sampah' subtitle='Persentase hasil pemilahan per kategori.'><Composition history={records}/></Panel>
     </section>
-    <Panel title='Performa Koneksi Perangkat' subtitle='Rata-rata koneksi aktif pada setiap percobaan pemilahan.' action={<span className='tone-green rounded-full px-3 py-1.5 text-xs font-semibold'>{average(totals.availability)} aktif</span>}>
+    {admin && <Panel title='Performa Koneksi Perangkat' subtitle='Rata-rata koneksi aktif pada setiap percobaan pemilahan.' action={<span className='tone-green rounded-full px-3 py-1.5 text-xs font-semibold'>{average(totals.availability)} aktif</span>}>
       <ActivityChart history={records} range={range} performance/>
-    </Panel>
+    </Panel>}
   </>
 }
 
